@@ -85,6 +85,26 @@ class ProjectPatchContractTests(unittest.TestCase):
 
 
 class ProjectPatchApplyTests(unittest.TestCase):
+    def test_non_json_preview_mutation_returns_conflict_without_writing(self):
+        project = make_project()
+        operation = PatchOperation(
+            PatchOperationType.REPLACE,
+            "/tags",
+            ["approved"],
+        )
+        engine = ProjectPatchEngine()
+        preview = engine.preview(project, make_patch(operations=(operation,)))
+        approval = approve(engine, preview)
+
+        # Simulate a caller corrupting a nested value after approval.
+        preview.patch.operations[0].value[0] = object()
+        result = engine.apply(project, preview, approval)
+
+        self.assertEqual(result.status, PatchStatus.CONFLICT)
+        self.assertEqual(result.issues[0].code, "preview_integrity_mismatch")
+        self.assertEqual(project.snapshot().revision, 7)
+        self.assertEqual(project.read_object("entity-void-scout")["tags"], ["hostile"])
+
     def test_original_mutable_patch_values_are_snapshotted_before_preview(self):
         project = make_project()
         operation = PatchOperation(

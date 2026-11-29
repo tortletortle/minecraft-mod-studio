@@ -593,7 +593,19 @@ class ProjectPatchEngine:
 
         supplied_patch = preview.patch
         key = (supplied_patch.project_id, supplied_patch.patch_id)
-        supplied_fingerprint = _patch_fingerprint(supplied_patch)
+        try:
+            supplied_fingerprint = _patch_fingerprint(supplied_patch)
+        except (AttributeError, TypeError, ValueError):
+            return self._failure_result(
+                supplied_patch,
+                project,
+                PatchStatus.CONFLICT,
+                PatchIssue(
+                    "preview_integrity_mismatch",
+                    "The supplied patch payload is no longer valid JSON-compatible data.",
+                    "Discard the modified preview and request a fresh preview; never mutate an approved preview.",
+                ),
+            )
         with self._lock:
             previous = self._applied.get(key)
             if previous is not None:
