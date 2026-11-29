@@ -156,13 +156,14 @@ class ProjectPatchApplyTests(unittest.TestCase):
         preview = engine.preview(project, patch)
 
         self.assertEqual(preview.status, PatchStatus.READY)
-        self.assertFalse(preview.diff[0].after_exists)
-        self.assertIsNone(preview.diff[0].after_value)
+        # JSON Pointer /tags/0 now resolves to the element shifted into index 0.
+        self.assertTrue(preview.diff[0].after_exists)
+        self.assertEqual(preview.diff[0].after_value, "boss")
 
         result = engine.apply(project, preview, approve(engine, preview))
         self.assertEqual(result.status, PatchStatus.APPLIED)
-        self.assertFalse(result.readback[0].exists)
-        self.assertIsNone(result.readback[0].actual_value)
+        self.assertTrue(result.readback[0].exists)
+        self.assertEqual(result.readback[0].actual_value, "boss")
         self.assertEqual(project.read_object("entity-void-scout")["tags"], ["boss"])
 
         rollback = engine.preview_rollback(project, patch.patch_id)

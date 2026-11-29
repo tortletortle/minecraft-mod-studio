@@ -722,10 +722,8 @@ class ProjectPatchEngine:
         readback = tuple(
             PatchReadback(
                 path=diff.path,
-                exists=False if diff.op == PatchOperationType.REMOVE.value else _path_exists(
-                    committed.objects[patch.target.object_id], diff.path
-                ),
-                actual_value=None if diff.op == PatchOperationType.REMOVE.value else _path_value_or_none(
+                exists=_path_exists(committed.objects[patch.target.object_id], diff.path),
+                actual_value=_path_value_or_none(
                     committed.objects[patch.target.object_id], diff.path
                 ),
             )
@@ -1180,12 +1178,7 @@ def _apply_operation(
         else:
             del parent[_list_index(final, len(parent))]
 
-    if operation.op == PatchOperationType.REMOVE:
-        # After an array removal, the same numeric pointer may now address the
-        # next element. Report the removed operation target as absent.
-        after_exists, after_value = False, None
-    else:
-        after_exists, after_value = _read_path(root, effective_path)
+    after_exists, after_value = _read_path(root, effective_path)
     return before_exists, before_value, after_exists, after_value, effective_path
 
 
@@ -1210,8 +1203,10 @@ def _inverse_operation(
             effective_path,
             expected_value_hash=_hash_json(after_value),
         )
-    if not before_exists or after_exists:
+    if not before_exists:
         raise _InvalidOperation("cannot derive a safe inverse for the remove operation")
+    # For array removal, the same index may still exist because later elements
+    # shift left. Adding the removed value at that index restores the array.
     return PatchOperation(PatchOperationType.ADD, effective_path, before_value)
 
 def _default_schema_issues(snapshot: ProjectSnapshot) -> Tuple[PatchIssue, ...]:
