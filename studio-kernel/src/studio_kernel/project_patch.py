@@ -369,6 +369,9 @@ class ProjectPatchEngine:
         if not isinstance(patch, ProjectPatch):
             raise TypeError("patch must be a ProjectPatch")
 
+        # Frozen dataclasses can still contain mutable nested values. Work from
+        # a private copy so caller mutations cannot change the approved payload.
+        patch = copy.deepcopy(patch)
         fingerprint = _patch_fingerprint(patch)
         key = (patch.project_id, patch.patch_id)
         with self._lock:
@@ -391,7 +394,7 @@ class ProjectPatchEngine:
                     status=PatchStatus.ALREADY_APPLIED,
                     diff=previous.diff,
                     affected_objects=previous.result.affected_objects,
-                    applied_result=replace(previous.result, replayed=True),
+                    applied_result=copy.deepcopy(replace(previous.result, replayed=True)),
                 )
 
         snapshot = project.snapshot()
@@ -522,13 +525,13 @@ class ProjectPatchEngine:
             approval_required=True,
         )
         pending = _PendingPatch(
-            patch=patch,
+            patch=copy.deepcopy(patch),
             fingerprint=fingerprint,
-            base_snapshot=snapshot,
+            base_snapshot=copy.deepcopy(snapshot),
             base_digest=base_digest,
-            candidate=candidate,
-            inverse_operations=tuple(reversed(inverse_operations)),
-            preview=preview,
+            candidate=copy.deepcopy(candidate),
+            inverse_operations=copy.deepcopy(tuple(reversed(inverse_operations))),
+            preview=copy.deepcopy(preview),
         )
         with self._lock:
             existing_pending = self._pending.get(preview_id)
@@ -543,7 +546,7 @@ class ProjectPatchEngine:
                     ),
                 )
             self._pending[preview_id] = pending
-        return preview
+        return copy.deepcopy(preview)
 
     def approve(
         self,
@@ -555,15 +558,23 @@ class ProjectPatchEngine:
             raise ValueError("only a READY preview can be approved")
         if not isinstance(approved_by, str) or not approved_by.strip():
             raise ValueError("approved_by must identify the approving user")
+        if not isinstance(approved, bool):
+            raise ValueError("approved must be a boolean")
         with self._lock:
             pending = self._pending.get(preview.preview_id)
-            if pending is None or pending.preview.preview_digest != preview.preview_digest:
-                raise ValueError("preview is unknown, expired, or does not match the stored preview")
+            if (
+                pending is None
+                or preview != pending.preview
+                or _patch_fingerprint(preview.patch) != pending.fingerprint
+            ):
+                raise ValueError(
+                    "preview is unknown, expired, or has been modified since it was generated"
+                )
             approval = PatchApproval(
                 approval_id="approval-" + uuid.uuid4().hex,
-                preview_id=preview.preview_id,
-                preview_digest=preview.preview_digest,
-                approved=bool(approved),
+                preview_id=pending.preview.preview_id,
+                preview_digest=pending.preview.preview_digest,
+                approved=approved,
                 approved_by=approved_by.strip(),
             )
             self._approvals[approval.approval_id] = approval
@@ -580,15 +591,15 @@ class ProjectPatchEngine:
         if not isinstance(preview, PatchPreview):
             raise TypeError("preview must be a PatchPreview")
 
-        patch = preview.patch
-        key = (patch.project_id, patch.patch_id)
-        fingerprint = _patch_fingerprint(patch)
+        supplied_patch = preview.patch
+        key = (supplied_patch.project_id, supplied_patch.patch_id)
+        supplied_fingerprint = _patch_fingerprint(supplied_patch)
         with self._lock:
             previous = self._applied.get(key)
             if previous is not None:
-                if previous.fingerprint != fingerprint:
+                if previous.fingerprint != supplied_fingerprint:
                     return self._failure_result(
-                        patch,
+                        supplied_patch,
                         project,
                         PatchStatus.CONFLICT,
                         PatchIssue(
@@ -597,11 +608,11 @@ class ProjectPatchEngine:
                             "Use a new patchId; do not mutate a previously applied operation.",
                         ),
                     )
-                return replace(previous.result, replayed=True)
+                return copy.deepcopy(replace(previous.result, replayed=True))
 
         if preview.status != PatchStatus.READY:
             if preview.status == PatchStatus.ALREADY_APPLIED and preview.applied_result is not None:
-                return replace(preview.applied_result, replayed=True)
+                return copy.deepcopy(replace(preview.applied_result, replayed=True))
             issue = preview.issues or (
                 PatchIssue(
                     "preview_not_ready",
@@ -609,22 +620,34 @@ class ProjectPatchEngine:
                     "Resolve all preview conflicts and validation errors first.",
                 ),
             )
-            return self._failure_result(patch, project, preview.status, *issue)
+            return self._failure_result(supplied_patch, project, preview.status, *issue)
 
         with self._lock:
             pending = self._pending.get(preview.preview_id)
-            stored_approval = self._approvals.get(approval.approval_id) if approval else None
-        if pending is None or pending.preview.preview_digest != preview.preview_digest:
+            stored_approval = (
+                self._approvals.get(approval.approval_id)
+                if isinstance(approval, PatchApproval)
+                else None
+            )
+        if (
+            pending is None
+            or preview != pending.preview
+            or supplied_fingerprint != pending.fingerprint
+        ):
             return self._failure_result(
-                patch,
+                supplied_patch,
                 project,
                 PatchStatus.CONFLICT,
                 PatchIssue(
-                    "preview_not_found",
-                    "The preview is not present in this engine instance or no longer matches.",
-                    "Create a fresh preview and obtain approval for that exact preview.",
+                    "preview_integrity_mismatch",
+                    "The supplied preview does not exactly match the engine-owned preview.",
+                    "Discard the altered preview and request a fresh preview; approval is valid only for the exact generated diff.",
                 ),
             )
+
+        # From here on, use only the engine-owned canonical payload.
+        patch = pending.patch
+        canonical_preview = pending.preview
         if approval is None:
             return self._failure_result(
                 patch,
@@ -636,7 +659,12 @@ class ProjectPatchEngine:
                     "Show the semantic diff and affected objects, then obtain explicit user approval.",
                 ),
             )
-        if stored_approval != approval or approval.preview_id != preview.preview_id or approval.preview_digest != preview.preview_digest:
+        if (
+            stored_approval != approval
+            or not isinstance(approval, PatchApproval)
+            or approval.preview_id != canonical_preview.preview_id
+            or approval.preview_digest != canonical_preview.preview_digest
+        ):
             return self._failure_result(
                 patch,
                 project,
@@ -694,12 +722,14 @@ class ProjectPatchEngine:
         readback = tuple(
             PatchReadback(
                 path=diff.path,
-                exists=_path_exists(committed.objects[patch.target.object_id], diff.path),
-                actual_value=_path_value_or_none(
+                exists=False if diff.op == PatchOperationType.REMOVE.value else _path_exists(
+                    committed.objects[patch.target.object_id], diff.path
+                ),
+                actual_value=None if diff.op == PatchOperationType.REMOVE.value else _path_value_or_none(
                     committed.objects[patch.target.object_id], diff.path
                 ),
             )
-            for diff in preview.diff
+            for diff in canonical_preview.diff
         )
         rollback_available = self._retain_snapshots or self._retain_inverse_operations
         result = PatchApplyResult(
@@ -709,15 +739,15 @@ class ProjectPatchEngine:
             project_revision=committed.revision,
             target_revision=committed.object_revisions[patch.target.object_id],
             readback=readback,
-            affected_objects=preview.affected_objects,
+            affected_objects=canonical_preview.affected_objects,
             rollback_available=rollback_available,
         )
         record = _AppliedPatch(
-            fingerprint=fingerprint,
+            fingerprint=pending.fingerprint,
             patch=patch,
-            result=result,
-            preview_id=preview.preview_id,
-            diff=preview.diff,
+            result=copy.deepcopy(result),
+            preview_id=canonical_preview.preview_id,
+            diff=copy.deepcopy(canonical_preview.diff),
             before_snapshot=pending.base_snapshot if self._retain_snapshots else None,
             inverse_operations=(
                 pending.inverse_operations if self._retain_inverse_operations else None
@@ -725,7 +755,7 @@ class ProjectPatchEngine:
         )
         with self._lock:
             self._applied[key] = record
-        return result
+        return copy.deepcopy(result)
 
     def preview_rollback(
         self,
@@ -1134,7 +1164,12 @@ def _apply_operation(
         else:
             del parent[_list_index(final, len(parent))]
 
-    after_exists, after_value = _read_path(root, effective_path)
+    if operation.op == PatchOperationType.REMOVE:
+        # After an array removal, the same numeric pointer may now address the
+        # next element. Report the removed operation target as absent.
+        after_exists, after_value = False, None
+    else:
+        after_exists, after_value = _read_path(root, effective_path)
     return before_exists, before_value, after_exists, after_value, effective_path
 
 
@@ -1254,7 +1289,7 @@ def _run_validator(
     if validator is None:
         return ()
     try:
-        result = validator(snapshot)
+        result = validator(copy.deepcopy(snapshot))
         if result is None:
             return ()
         issues = tuple(result)

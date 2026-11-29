@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 
 from jsonschema import Draft202012Validator
 
@@ -19,14 +20,14 @@ from studio_kernel import (
 from studio_kernel.models import ObjectRelation, ObjectRelationType
 
 
-def make_project(revision=7, object_revision=3, relations=()):
+def make_project(revision=7, object_revision=3, relations=(), tags=("hostile",)):
     return InMemoryProject(
         project_id="project-main",
         revision=revision,
         objects={
             "entity-void-scout": {
                 "attributes": {"max_health": 20, "speed": 0.25},
-                "tags": ["hostile"],
+                "tags": list(tags),
                 "enabled": True,
             },
             "asset-void-scout": {"format": "png"},
@@ -84,6 +85,103 @@ class ProjectPatchContractTests(unittest.TestCase):
 
 
 class ProjectPatchApplyTests(unittest.TestCase):
+    def test_original_mutable_patch_values_are_snapshotted_before_preview(self):
+        project = make_project()
+        operation = PatchOperation(
+            PatchOperationType.REPLACE,
+            "/tags",
+            ["approved"],
+        )
+        patch = make_patch(operations=(operation,))
+        engine = ProjectPatchEngine()
+        preview = engine.preview(project, patch)
+
+        # Frozen dataclasses can still contain mutable lists. Mutating the
+        # caller's original patch must not change the engine-owned preview.
+        operation.value.append("changed-after-preview")
+        result = engine.apply(project, preview, approve(engine, preview))
+
+        self.assertEqual(result.status, PatchStatus.APPLIED)
+        self.assertEqual(project.read_object("entity-void-scout")["tags"], ["approved"])
+
+    def test_preview_content_tampering_is_rejected_before_approval_and_apply(self):
+        project = make_project()
+        engine = ProjectPatchEngine()
+        preview = engine.preview(project, make_patch())
+        forged_preview = replace(
+            preview,
+            diff=tuple(replace(entry, after_value=999) for entry in preview.diff),
+        )
+
+        with self.assertRaisesRegex(ValueError, "modified"):
+            engine.approve(forged_preview, approved_by="user:explicit-approval")
+
+        approval = approve(engine, preview)
+        result = engine.apply(project, forged_preview, approval)
+        self.assertEqual(result.status, PatchStatus.CONFLICT)
+        self.assertEqual(result.issues[0].code, "preview_integrity_mismatch")
+        self.assertEqual(project.snapshot().revision, 7)
+        self.assertEqual(
+            project.read_object("entity-void-scout")["attributes"]["max_health"],
+            20,
+        )
+
+    def test_validator_cannot_mutate_the_candidate_that_will_be_committed(self):
+        project = make_project()
+
+        def mutating_validator(snapshot):
+            snapshot.objects["entity-void-scout"]["attributes"]["max_health"] = 999
+            return ()
+
+        engine = ProjectPatchEngine(schema_validator=mutating_validator)
+        preview = engine.preview(project, make_patch())
+        self.assertEqual(preview.status, PatchStatus.READY)
+        result = engine.apply(project, preview, approve(engine, preview))
+
+        self.assertEqual(result.status, PatchStatus.APPLIED)
+        self.assertEqual(
+            project.read_object("entity-void-scout")["attributes"]["max_health"],
+            28,
+        )
+
+    def test_array_remove_reports_absence_and_can_be_rolled_back(self):
+        project = make_project(tags=("hostile", "boss"))
+        engine = ProjectPatchEngine(
+            retain_snapshots=False,
+            retain_inverse_operations=True,
+        )
+        patch = make_patch(
+            operations=(PatchOperation(PatchOperationType.REMOVE, "/tags/0"),)
+        )
+        preview = engine.preview(project, patch)
+
+        self.assertEqual(preview.status, PatchStatus.READY)
+        self.assertFalse(preview.diff[0].after_exists)
+        self.assertIsNone(preview.diff[0].after_value)
+
+        result = engine.apply(project, preview, approve(engine, preview))
+        self.assertEqual(result.status, PatchStatus.APPLIED)
+        self.assertFalse(result.readback[0].exists)
+        self.assertIsNone(result.readback[0].actual_value)
+        self.assertEqual(project.read_object("entity-void-scout")["tags"], ["boss"])
+
+        rollback = engine.preview_rollback(project, patch.patch_id)
+        self.assertEqual(rollback.status, PatchStatus.READY)
+        rollback_result = engine.apply(
+            project,
+            rollback.preview,
+            approve(engine, rollback.preview),
+        )
+        self.assertEqual(rollback_result.status, PatchStatus.APPLIED)
+        self.assertEqual(project.read_object("entity-void-scout")["tags"], ["hostile", "boss"])
+
+    def test_approval_flag_must_be_a_boolean(self):
+        project = make_project()
+        engine = ProjectPatchEngine()
+        preview = engine.preview(project, make_patch())
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            engine.approve(preview, approved_by="user:explicit-approval", approved="yes")
+
     def test_normal_application_requires_approval_and_commits_one_revision(self):
         project = make_project()
         before = project.snapshot()
