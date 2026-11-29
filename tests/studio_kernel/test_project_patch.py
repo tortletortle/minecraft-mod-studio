@@ -83,6 +83,16 @@ class ProjectPatchContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             project_patch_from_dict(payload)
 
+    def test_patch_contract_requires_all_mandatory_safety_preconditions(self):
+        patch = make_patch()
+        with self.assertRaisesRegex(ValueError, "all mandatory safety checks"):
+            replace(patch, preconditions=("target_exists",))
+
+        payload = project_patch_to_dict(patch)
+        payload["preconditions"] = ["target_exists"]
+        with self.assertRaises(ValueError):
+            project_patch_from_dict(payload)
+
 
 class ProjectPatchApplyTests(unittest.TestCase):
     def test_non_json_preview_mutation_returns_conflict_without_writing(self):

@@ -144,6 +144,10 @@ class ProjectPatch:
             raise ValueError("preconditions contain an unsupported precondition")
         if len(set(preconditions)) != len(preconditions):
             raise ValueError("preconditions must not contain duplicates")
+        if set(preconditions) != _ALLOWED_PRECONDITIONS:
+            raise ValueError(
+                "preconditions must declare all mandatory safety checks; they cannot be disabled"
+            )
         if not isinstance(self.reason, str) or not self.reason.strip():
             raise ValueError("reason must be a non-empty string")
         object.__setattr__(self, "operations", operations)

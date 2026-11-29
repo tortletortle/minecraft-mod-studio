@@ -113,7 +113,7 @@ result = engine.apply(project, preview, approval)  # approval is mandatory
 # result.readback contains the actual values read from the committed project.
 ```
 
-**Write safety contract:** `preview()` never mutates project state. `apply()` without an explicit approval returns `approval_required`. Approval is bound to the exact preview digest. The engine rechecks project and target revisions plus the complete base snapshot before an atomic commit. Stale state, a reused idempotency key with different content, field-type mismatch, path conflict, or failed validator blocks the write; no silent overwrite is performed.
+**Write safety contract:** `preview()` never mutates project state. `apply()` without an explicit approval returns `approval_required`. Approval is bound to the exact preview digest. All six declared preconditions (target existence, project/target revision matches, schema, references, and dependencies) are mandatory and cannot be disabled by a caller. The engine rechecks project and target revisions plus the complete base snapshot before an atomic commit. Stale state, a reused idempotency key with different content, field-type mismatch, path conflict, or failed validator blocks the write; no silent overwrite is performed.
 
 The generic engine validates JSON-compatible object shape, relation endpoints and `depends_on` cycles. Supply `schema_validator`, `reference_validator`, and `dependency_validator` callbacks for host/project-specific rules. A validator exception fails closed.
 
