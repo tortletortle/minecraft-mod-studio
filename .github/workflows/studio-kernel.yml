@@ -1,0 +1,36 @@
+name: Studio Kernel Contract Tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "studio-kernel/**"
+      - "tests/studio_kernel/**"
+      - ".github/workflows/studio-kernel.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "studio-kernel/**"
+      - "tests/studio_kernel/**"
+      - ".github/workflows/studio-kernel.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Studio Kernel
+        run: python -m pip install -e ./studio-kernel
+      - name: Run Studio Kernel unit tests
+        run: python -m unittest discover -s tests/studio_kernel -v

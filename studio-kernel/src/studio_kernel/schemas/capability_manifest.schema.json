@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:minecraft-mod-studio:schemas:capability-manifest:0.1",
+  "title": "Studio Capability Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "moduleId",
+    "version",
+    "domain",
+    "projectTypes",
+    "objectKinds",
+    "capabilities",
+    "inputSchema",
+    "outputSchema",
+    "risk",
+    "approval",
+    "validators",
+    "cost"
+  ],
+  "properties": {
+    "moduleId": { "$ref": "#/$defs/identifier" },
+    "version": { "$ref": "#/$defs/semver" },
+    "domain": { "$ref": "#/$defs/identifier" },
+    "projectTypes": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["ModProject", "ResourceProject", "AdventureProject", "ModpackProject"]
+      }
+    },
+    "objectKinds": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/identifier" }
+    },
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/identifier" }
+    },
+    "inputSchema": { "type": "object" },
+    "outputSchema": { "type": "object" },
+    "risk": { "type": "string", "minLength": 1 },
+    "approval": { "type": "string", "minLength": 1 },
+    "validators": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/identifier" }
+    },
+    "cost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contextClass", "estimatedToolCalls"],
+      "properties": {
+        "contextClass": { "type": "string", "enum": ["small", "medium", "large"] },
+        "estimatedToolCalls": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+    }
+  }
+}
