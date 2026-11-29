@@ -1,5 +1,14 @@
 # Changelog
 
+## Studio Kernel v0.1 — 2026-11-30
+- 新增稳定项目对象/关系契约、Capability Manifest/Call/Result 数据契约及 JSON Schema。
+- 新增六个常驻核心组件、ModuleManifest、ModuleRegistry 与确定性依赖闭包解析。
+- 新增 ProjectPatch 纯逻辑引擎：只读预览、六项强制安全前置条件、绑定精确预览的显式审批、原子内存提交、幂等、实际读回和受条件约束的回滚。
+- 统一集成 PR #49 已合并 main，Merge Commit `569f855204c44dd704a00b83ce6eb32784e955c0`；Task Cards 1、2、4 保留为独立提交。
+- 合并后 CI：Studio Kernel Contract Tests 87 项通过；V2.5 Engineering Acceptance 通过（26 项工作流策略断言、浏览器/源码导出、JDK 25 / Gradle 9.5.1 生成工程构建）。
+- Minecraft 26.2 客户端实机验收、真实文件/数据库 Adapter、宿主身份认证和 ProjectPatch 持久化尚未完成。
+
+
 ## V2.5 — 开发快照
 - 静态 3D 模型工作台、模型元素编辑与撤销。
 - 主程序及 V1.9–V2.5 原始测试报告快照同步至本仓库。

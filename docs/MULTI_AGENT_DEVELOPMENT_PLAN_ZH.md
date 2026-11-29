@@ -2,6 +2,7 @@
 
 > 版本：V1.0  
 > 日期：2026-11-24  
+> 最近主线状态更新：2026-11-30（Studio Kernel v0.1 已合入 main）
 > 适用仓库：tortletortle/minecraft-mod-studio  
 > 目标：在不破坏 Java/Fabric 主线稳定性的前提下，让多个专业 Agent 并行完成研发、测试、集成和交付。
 
@@ -78,7 +79,7 @@
 | R1 编辑器与 UI | 主编辑器、Workbench、双语、属性编辑、交互体验 | V19 维护入口、减少卡片、上下文编辑、Preset + Custom、视觉和键盘验收 | #25、main 的 V19 |
 | R2 Fabric 运行时与游戏调试 | Fabric companion、Live Game Debugger、诊断、状态读取、截图和客户端生命周期 | companion 构建、类型化桥接、真实客户端验收、关闭清理 | #14–#16、#2–#13 |
 | R3 AI God Mode | 命令发现、指令检索、任务规划、受限世界操作 | 命令清单、检索、风险预览、类型化事务、读回和回滚 | #18–#19、#22–#23 |
-| R4 AI Project Operator | 项目级 MCP 操作、资源检索、兼容性分析、迁移规划 | 只读项目 API、Project IR、后续受控 ProjectPatch | #26–#27 |
+| R4 AI Project Operator | 项目级 MCP 操作、资源检索、兼容性分析、迁移规划 | 只读项目 API、Project IR；Studio Kernel ProjectPatch 纯逻辑引擎已在 main，下一步接入宿主 Adapter、身份认证、持久化与读回 | #26–#27、PR #49 |
 | R5 模板生态 | AI 工作流模板、模组资源模板、模板路由和编辑器入口 | 两套注册表保持独立，定义组合接口与能力降级 | #21、#24 |
 | R6 插件与扩展 | .mmse 包、依赖、权限、持久化、回滚、贡献适配器 | Extension Engine V0.9 验收、SDK、插件安装和卸载 | research/extension-engine |
 
