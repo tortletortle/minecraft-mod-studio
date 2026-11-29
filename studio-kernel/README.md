@@ -72,7 +72,7 @@ A missing required capability returns `missing_required_capability` and an empty
 
 ## Scope boundary
 
-`ResolutionResult` is a deterministic load plan. It exposes only the six resident core IDs and the selected dependency closure as task context. It does not dynamically import/activate modules. Domain behavior, external adapters, project-file access, policy authorization, ProjectPatch, and Minecraft runtime integration remain out of scope.
+`ResolutionResult` is a deterministic load plan. It exposes only the six resident core IDs and the selected dependency closure as task context. It does not dynamically import/activate modules. Domain behavior, external adapters, project-file access, policy authorization, and Minecraft runtime integration remain out of scope. ProjectPatch is implemented separately below as pure in-memory logic.
 
 ## ProjectPatch: preview → approval → apply → read-back → rollback
 

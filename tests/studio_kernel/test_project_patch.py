@@ -4,7 +4,6 @@ from jsonschema import Draft202012Validator
 
 from studio_kernel import (
     InMemoryProject,
-    PatchApproval,
     PatchIssue,
     PatchOperation,
     PatchOperationType,
@@ -271,6 +270,27 @@ class ProjectPatchRollbackTests(unittest.TestCase):
         self.assertEqual(rollback_result.status, PatchStatus.APPLIED)
         self.assertEqual(project.read_object("entity-void-scout"), original)
         self.assertEqual(project.snapshot().revision, 9)
+
+    def test_retained_snapshot_alone_enables_rollback(self):
+        project = make_project()
+        engine = ProjectPatchEngine(
+            retain_snapshots=True,
+            retain_inverse_operations=False,
+        )
+        original = project.read_object("entity-void-scout")
+        preview = engine.preview(project, make_patch())
+        result = engine.apply(project, preview, approve(engine, preview))
+        self.assertTrue(result.rollback_available)
+
+        rollback = engine.preview_rollback(project, "patch-health-001")
+        self.assertEqual(rollback.status, PatchStatus.READY)
+        rollback_result = engine.apply(
+            project,
+            rollback.preview,
+            approve(engine, rollback.preview),
+        )
+        self.assertEqual(rollback_result.status, PatchStatus.APPLIED)
+        self.assertEqual(project.read_object("entity-void-scout"), original)
 
     def test_rollback_is_unavailable_without_snapshot_or_inverse(self):
         project = make_project()
