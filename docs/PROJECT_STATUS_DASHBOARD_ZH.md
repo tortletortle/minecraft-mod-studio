@@ -12,7 +12,7 @@
 | 指标 | 当前状态 |
 |---|---|
 | 产品主线 | Minecraft Java Edition / Fabric |
-| 主分支基线 | V2.5 源码与测试报告快照 |
+| 主分支基线 | V2.5 产品快照与测试报告 + Studio Kernel v0.1 基础内核 |
 | GitHub 分支 | 本轮未完成全量分页统计；以 GitHub 实时分支列表为准 |
 | 当前开放 PR | 以 GitHub 实时列表为准；本次未重新统计全部开放 PR |
 | 已关闭 PR | #49 已合并 Studio Kernel Task Cards 1/2/4；#50 已合并到集成分支；#47 关闭但未合并，其 Task Card 1 提交由 #49 纳入；#1/#35 已合并 |
