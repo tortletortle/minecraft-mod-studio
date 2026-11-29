@@ -1,0 +1,301 @@
+import copy
+import unittest
+
+from jsonschema import Draft202012Validator
+
+from studio_kernel import (
+    InMemoryProject,
+    PatchApproval,
+    PatchOperation,
+    PatchOperationType,
+    PatchStatus,
+    PatchTarget,
+    ProjectPatch,
+    ProjectPatchEngine,
+    load_project_patch_schema,
+    project_patch_from_dict,
+    project_patch_to_dict,
+    validate_project_patch,
+)
+from studio_kernel.models import ObjectRelation, ObjectRelationType
+
+
+def make_project(revision=7, object_revision=3, relations=()):
+    return InMemoryProject(
+        project_id="project-main",
+        revision=revision,
+        objects={
+            "entity-void-scout": {
+                "attributes": {"max_health": 20, "speed": 0.25},
+                "tags": ["hostile"],
+                "enabled": True,
+            },
+            "asset-void-scout": {"format": "png"},
+        },
+        object_revisions={
+            "entity-void-scout": object_revision,
+            "asset-void-scout": 1,
+        },
+        relations=relations,
+    )
+
+
+def make_patch(
+    patch_id="patch-health-001",
+    project_revision=7,
+    object_revision=3,
+    operations=None,
+):
+    return ProjectPatch(
+        patch_id=patch_id,
+        project_id="project-main",
+        base_project_revision=project_revision,
+        target=PatchTarget("entity-void-scout", object_revision),
+        operations=tuple(
+            operations
+            or (
+                PatchOperation(
+                    PatchOperationType.REPLACE,
+                    "/attributes/max_health",
+                    28,
+                ),
+            )
+        ),
+        reason="User requested a balance adjustment",
+    )
+
+
+def approve(engine, preview):
+    return engine.approve(preview, approved_by="user:explicit-approval")
+
+
+class ProjectPatchContractTests(unittest.TestCase):
+    def test_patch_contract_round_trips_and_schema_is_valid(self):
+        Draft202012Validator.check_schema(load_project_patch_schema())
+        patch = make_patch()
+        payload = project_patch_to_dict(patch)
+        self.assertEqual(validate_project_patch(patch), payload)
+        self.assertEqual(project_patch_from_dict(payload), patch)
+
+    def test_invalid_patch_payload_is_rejected(self):
+        payload = project_patch_to_dict(make_patch())
+        payload["operations"][0]["op"] = "execute"
+        with self.assertRaises(ValueError):
+            project_patch_from_dict(payload)
+
+
+class ProjectPatchApplyTests(unittest.TestCase):
+    def test_normal_application_requires_approval_and_commits_one_revision(self):
+        project = make_project()
+        before = project.snapshot()
+        engine = ProjectPatchEngine()
+        preview = engine.preview(project, make_patch())
+
+        self.assertEqual(preview.status, PatchStatus.READY)
+        self.assertTrue(preview.approval_required)
+        self.assertEqual(preview.diff[0].before_value, 20)
+        self.assertEqual(preview.diff[0].after_value, 28)
+        self.assertEqual(project.snapshot(), before)
+
+        blocked = engine.apply(project, preview)
+        self.assertEqual(blocked.status, PatchStatus.APPROVAL_REQUIRED)
+        self.assertEqual(project.snapshot(), before)
+
+        approval = approve(engine, preview)
+        result = engine.apply(project, preview, approval)
+        self.assertEqual(result.status, PatchStatus.APPLIED)
+        self.assertEqual(result.project_revision, 8)
+        self.assertEqual(result.target_revision, 4)
+        self.assertEqual(project.read_object("entity-void-scout")["attributes"]["max_health"], 28)
+
+    def test_stale_project_revision_is_rejected(self):
+        project = make_project(revision=8)
+        preview = ProjectPatchEngine().preview(project, make_patch(project_revision=7))
+        self.assertEqual(preview.status, PatchStatus.CONFLICT)
+        self.assertEqual(preview.issues[0].code, "project_revision_mismatch")
+        self.assertIn("new preview", preview.issues[0].suggestion)
+
+    def test_stale_target_revision_is_rejected(self):
+        project = make_project(object_revision=4)
+        preview = ProjectPatchEngine().preview(project, make_patch(object_revision=3))
+        self.assertEqual(preview.status, PatchStatus.CONFLICT)
+        self.assertEqual(preview.issues[0].code, "target_revision_mismatch")
+
+    def test_idempotent_duplicate_application_does_not_increment_revision(self):
+        project = make_project()
+        engine = ProjectPatchEngine()
+        preview = engine.preview(project, make_patch())
+        result = engine.apply(project, preview, approve(engine, preview))
+        duplicate_preview = engine.preview(project, make_patch())
+        duplicate_result = engine.apply(project, duplicate_preview)
+
+        self.assertEqual(duplicate_preview.status, PatchStatus.ALREADY_APPLIED)
+        self.assertEqual(duplicate_result.status, PatchStatus.APPLIED)
+        self.assertTrue(duplicate_result.replayed)
+        self.assertEqual(project.snapshot().revision, 8)
+        self.assertEqual(project.snapshot().object_revisions["entity-void-scout"], 4)
+
+    def test_reusing_idempotency_key_for_different_payload_is_conflict(self):
+        project = make_project()
+        engine = ProjectPatchEngine()
+        first = engine.preview(project, make_patch())
+        engine.apply(project, first, approve(engine, first))
+        changed_payload = make_patch(
+            operations=(
+                PatchOperation(PatchOperationType.REPLACE, "/attributes/max_health", 35),
+            )
+        )
+        duplicate = engine.preview(project, changed_payload)
+        self.assertEqual(duplicate.status, PatchStatus.CONFLICT)
+        self.assertEqual(duplicate.issues[0].code, "idempotency_key_reused")
+
+    def test_invalid_field_type_is_rejected_without_mutation(self):
+        project = make_project()
+        before = project.snapshot()
+        patch = make_patch(
+            operations=(
+                PatchOperation(PatchOperationType.REPLACE, "/attributes/max_health", "twenty-eight"),
+            )
+        )
+        preview = ProjectPatchEngine().preview(project, patch)
+        self.assertEqual(preview.status, PatchStatus.INVALID)
+        self.assertEqual(preview.issues[0].code, "invalid_operation")
+        self.assertEqual(project.snapshot(), before)
+
+    def test_expected_value_conflict_never_silently_overwrites(self):
+        project = make_project()
+        engine = ProjectPatchEngine()
+        patch = make_patch(
+            operations=(
+                PatchOperation(
+                    PatchOperationType.REPLACE,
+                    "/attributes/max_health",
+                    28,
+                    expected_value_hash="0" * 64,
+                ),
+            )
+        )
+        preview = engine.preview(project, patch)
+        self.assertEqual(preview.status, PatchStatus.CONFLICT)
+        self.assertEqual(preview.issues[0].code, "operation_conflict")
+        self.assertIn("do not force", preview.issues[0].suggestion)
+        self.assertEqual(project.read_object("entity-void-scout")["attributes"]["max_health"], 20)
+
+    def test_add_refuses_to_overwrite_existing_field(self):
+        project = make_project()
+        patch = make_patch(
+            operations=(
+                PatchOperation(PatchOperationType.ADD, "/enabled", False),
+            )
+        )
+        preview = ProjectPatchEngine().preview(project, patch)
+        self.assertEqual(preview.status, PatchStatus.CONFLICT)
+        self.assertEqual(project.read_object("entity-void-scout")["enabled"], True)
+
+    def test_readback_reports_actual_values_and_missing_removed_paths(self):
+        project = make_project()
+        patch = make_patch(
+            operations=(
+                PatchOperation(PatchOperationType.REPLACE, "/attributes/max_health", 28),
+                PatchOperation(PatchOperationType.REMOVE, "/enabled"),
+            )
+        )
+        engine = ProjectPatchEngine()
+        preview = engine.preview(project, patch)
+        result = engine.apply(project, preview, approve(engine, preview))
+
+        self.assertEqual(result.status, PatchStatus.APPLIED)
+        self.assertEqual(result.readback[0].actual_value, 28)
+        self.assertTrue(result.readback[0].exists)
+        self.assertFalse(result.readback[1].exists)
+        self.assertIsNone(result.readback[1].actual_value)
+
+    def test_approval_is_bound_to_preview_and_stale_preview_is_rejected(self):
+        project = make_project()
+        engine = ProjectPatchEngine()
+        preview = engine.preview(project, make_patch())
+        approval = approve(engine, preview)
+
+        # Simulate an out-of-band writer that fails to respect object revisions.
+        project._objects["entity-void-scout"]["attributes"]["speed"] = 0.5
+        result = engine.apply(project, preview, approval)
+        self.assertEqual(result.status, PatchStatus.CONFLICT)
+        self.assertEqual(result.issues[0].code, "project_changed_after_preview")
+        self.assertEqual(project.snapshot().revision, 7)
+
+    def test_reference_and_dependency_validators_block_invalid_candidate(self):
+        relations = (
+            ObjectRelation(
+                "entity-void-scout",
+                "asset-void-scout",
+                ObjectRelationType.DEPENDS_ON,
+            ),
+        )
+        project = make_project(relations=relations)
+        engine = ProjectPatchEngine(
+            dependency_validator=lambda snapshot: (
+                # Custom validator is an additional domain-independent gate.
+                # It deliberately blocks this candidate to prove fail-closed behavior.
+                __import__("studio_kernel.project_patch", fromlist=["PatchIssue"]).PatchIssue(
+                    "test_dependency_gate",
+                    "Injected dependency validation failure.",
+                    "Fix the dependency graph.",
+                ),
+            )
+        )
+        preview = engine.preview(project, make_patch())
+        self.assertEqual(preview.status, PatchStatus.INVALID)
+        self.assertEqual(preview.issues[0].code, "test_dependency_gate")
+
+
+class ProjectPatchRollbackTests(unittest.TestCase):
+    def test_inverse_operations_produce_approved_rollback(self):
+        project = make_project()
+        engine = ProjectPatchEngine(retain_snapshots=False, retain_inverse_operations=True)
+        original = project.read_object("entity-void-scout")
+        preview = engine.preview(project, make_patch())
+        applied = engine.apply(project, preview, approve(engine, preview))
+        self.assertTrue(applied.rollback_available)
+        self.assertTrue(engine.rollback_available("project-main", "patch-health-001"))
+
+        rollback = engine.preview_rollback(project, "patch-health-001")
+        self.assertEqual(rollback.status, PatchStatus.READY)
+        self.assertEqual(rollback.preview.rollback_of, "patch-health-001")
+        self.assertEqual(
+            project.read_object("entity-void-scout")["attributes"]["max_health"],
+            28,
+        )
+
+        rollback_approval = approve(engine, rollback.preview)
+        rollback_result = engine.apply(project, rollback.preview, rollback_approval)
+        self.assertEqual(rollback_result.status, PatchStatus.APPLIED)
+        self.assertEqual(project.read_object("entity-void-scout"), original)
+        self.assertEqual(project.snapshot().revision, 9)
+
+    def test_rollback_is_unavailable_without_snapshot_or_inverse(self):
+        project = make_project()
+        engine = ProjectPatchEngine(
+            retain_snapshots=False,
+            retain_inverse_operations=False,
+        )
+        preview = engine.preview(project, make_patch())
+        result = engine.apply(project, preview, approve(engine, preview))
+        self.assertFalse(result.rollback_available)
+        self.assertFalse(engine.rollback_available("project-main", "patch-health-001"))
+        rollback = engine.preview_rollback(project, "patch-health-001")
+        self.assertEqual(rollback.status, PatchStatus.ROLLBACK_UNAVAILABLE)
+        self.assertEqual(rollback.issues[0].code, "rollback_material_unavailable")
+
+    def test_rollback_refuses_to_overwrite_newer_project_revision(self):
+        project = make_project()
+        engine = ProjectPatchEngine()
+        preview = engine.preview(project, make_patch())
+        engine.apply(project, preview, approve(engine, preview))
+        project._revision += 1
+        rollback = engine.preview_rollback(project, "patch-health-001")
+        self.assertEqual(rollback.status, PatchStatus.CONFLICT)
+        self.assertEqual(rollback.issues[0].code, "rollback_revision_mismatch")
+
+
+if __name__ == "__main__":
+    unittest.main()
