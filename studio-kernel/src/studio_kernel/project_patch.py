@@ -846,10 +846,26 @@ class ProjectPatchEngine:
             reason="Rollback of applied patch {}".format(patch_id),
         )
         preview = self.preview(project, rollback_patch)
+        rollback_preview = replace(preview, rollback_of=patch_id)
+        if rollback_preview.status == PatchStatus.READY:
+            with self._lock:
+                pending = self._pending.get(rollback_preview.preview_id)
+                if pending is None or pending.preview != preview:
+                    return RollbackPreviewResult(
+                        PatchStatus.CONFLICT,
+                        issues=(
+                            PatchIssue(
+                                "rollback_preview_missing",
+                                "The rollback preview is not bound to the engine's pending preview.",
+                                "Generate a fresh rollback preview and obtain approval for that exact result.",
+                            ),
+                        ),
+                    )
+                pending.preview = copy.deepcopy(rollback_preview)
         return RollbackPreviewResult(
-            status=preview.status,
-            preview=replace(preview, rollback_of=patch_id),
-            issues=preview.issues,
+            status=rollback_preview.status,
+            preview=rollback_preview,
+            issues=rollback_preview.issues,
         )
 
     def rollback_available(self, project_id: str, patch_id: str) -> bool:
