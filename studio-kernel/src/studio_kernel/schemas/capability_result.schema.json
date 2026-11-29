@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:minecraft-mod-studio:schemas:capability-result:0.1",
+  "title": "Studio Capability Result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "result", "diagnostics", "affectedObjects", "evidence"],
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "available",
+        "unavailable",
+        "denied",
+        "invalid_input",
+        "conflict",
+        "failed",
+        "succeeded",
+        "partially_succeeded"
+      ]
+    },
+    "result": { "type": "object" },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "severity", "details"],
+        "properties": {
+          "code": { "type": "string", "minLength": 1 },
+          "message": { "type": "string", "minLength": 1 },
+          "severity": { "type": "string", "enum": ["info", "warning", "error"] },
+          "details": { "type": "object" }
+        }
+      }
+    },
+    "affectedObjects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["objectId", "kind"],
+        "properties": {
+          "objectId": { "type": "string", "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$" },
+          "kind": { "type": "string", "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$" },
+          "expectedRevision": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

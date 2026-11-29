@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:minecraft-mod-studio:schemas:object-relation:0.1",
+  "title": "Studio Object Relation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sourceObjectId", "targetObjectId", "relationType"],
+  "properties": {
+    "sourceObjectId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+    },
+    "targetObjectId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+    },
+    "relationType": {
+      "type": "string",
+      "enum": ["owns", "references", "depends_on", "derived_from", "overrides", "implements", "located_at"]
+    }
+  }
+}
