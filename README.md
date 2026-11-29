@@ -1,12 +1,13 @@
 # Minecraft Mod Studio V2.5
 
-> Private 开发仓 · Minecraft Java / Fabric · 当前维护版本 V2.5
+> Public 开发仓 · Minecraft Java / Fabric · 当前维护版本 V2.5
 
 ## 项目管理入口
 
 - [中文项目进度看板](docs/PROJECT_STATUS_DASHBOARD_ZH.md)：查看主线、各研发分支、PR、验收证据和阻塞。
 - [多智能体并行研发体系](docs/MULTI_AGENT_DEVELOPMENT_PLAN_ZH.md)：查看 CTO 调度、六条研发泳道、文件所有权、任务协议、QA 门禁和分阶段集成计划。
 - [Main 主线集成与分支收敛规则](docs/MAINLINE_INTEGRATION_POLICY_ZH.md)：所有正式功能 PR 以 main 为目标，说明堆叠分支整理、依赖顺序、CI 证据和合并门禁。
+- [AI 产品架构设计文档](docs/architecture/README.md)：查看统一 AI 内核、动态模块加载、项目对象模型、冒险创作和外部工具适配器设计。
 
 ## 项目目标
 
@@ -39,7 +40,7 @@
 
 普通 Pull Request 会自动运行浏览器/Fabric 构建、材质夹具和资源库验收工作流；这些检查不启动 Minecraft 世界。
 
-[V2.5 隔离世界 GameTest](.github/workflows/v25-world-test.yml) **仅允许手动触发**。运行者必须在 GitHub Actions 的手动运行界面明确勾选 EULA 确认；Push、Pull Request 和普通 CI 不会自动写入 `eula=true`。测试只使用一次性隔离目录，不触碰用户现有游戏世界。
+[V2.5 隔离世界 GameTest](.github/workflows/v25-world-test.yml) **仅允许手动触发**。运行者必须在 GitHub Actions 的手动运行界面明确勾选 EULA 确认；Push、Pull Request 和普通 CI 不会自动写入 eula=true。测试只使用一次性隔离目录，不触碰用户现有游戏世界。
 
 注意：自动触发 CI 不等于 GitHub 已强制执行分支保护。当前仓库的 main 分支保护仍需在 GitHub 仓库设置中单独启用，并将上述 PR 检查设为必需状态检查。
 
@@ -51,17 +52,17 @@
 
 需要 Node.js 22+、Python 3.9+、Playwright 和 Chromium：
 
-```bash
+~~~bash
 python -m pip install playwright
 python -m playwright install chromium
 python tests/acceptance/test_browser_export.py --export-dir /tmp/mms-export
-```
+~~~
 
 完整 Fabric 构建另需 JDK 25 和 Gradle 9.5.1：
 
-```bash
+~~~bash
 python /tmp/mms-export/studio_build.py build
-```
+~~~
 
 ## 工程约定
 
