@@ -331,6 +331,7 @@ class _PendingPatch:
 @dataclass
 class _AppliedPatch:
     fingerprint: str
+    patch: ProjectPatch
     result: PatchApplyResult
     preview_id: str
     diff: Tuple[PatchDiffEntry, ...]
@@ -446,7 +447,7 @@ class ProjectPatchEngine:
         inverse_operations = []
         for operation in patch.operations:
             try:
-                before_exists, before_value, after_exists, after_value = _apply_operation(
+                before_exists, before_value, after_exists, after_value, effective_path = _apply_operation(
                     target_data, operation
                 )
             except _PathConflict as exc:
@@ -475,7 +476,7 @@ class ProjectPatchEngine:
             diff_entries.append(
                 PatchDiffEntry(
                     op=operation.op.value,
-                    path=operation.path,
+                    path=effective_path,
                     before_exists=before_exists,
                     before_value=copy.deepcopy(before_value),
                     after_exists=after_exists,
@@ -483,7 +484,9 @@ class ProjectPatchEngine:
                 )
             )
             inverse_operations.append(
-                _inverse_operation(operation, before_exists, before_value, after_exists, after_value)
+                _inverse_operation(
+                    operation, effective_path, before_exists, before_value, after_exists, after_value
+                )
             )
 
         candidate_revisions = dict(snapshot.object_revisions)
@@ -690,13 +693,13 @@ class ProjectPatchEngine:
         committed = project.snapshot()
         readback = tuple(
             PatchReadback(
-                path=operation.path,
-                exists=_path_exists(committed.objects[patch.target.object_id], operation.path),
+                path=diff.path,
+                exists=_path_exists(committed.objects[patch.target.object_id], diff.path),
                 actual_value=_path_value_or_none(
-                    committed.objects[patch.target.object_id], operation.path
+                    committed.objects[patch.target.object_id], diff.path
                 ),
             )
-            for operation in patch.operations
+            for diff in preview.diff
         )
         rollback_available = self._retain_snapshots or self._retain_inverse_operations
         result = PatchApplyResult(
@@ -711,6 +714,7 @@ class ProjectPatchEngine:
         )
         record = _AppliedPatch(
             fingerprint=fingerprint,
+            patch=patch,
             result=result,
             preview_id=preview.preview_id,
             diff=preview.diff,
@@ -755,8 +759,7 @@ class ProjectPatchEngine:
             )
 
         current = project.snapshot()
-        target_id = record.result.affected_objects[0] if record.result.affected_objects else None
-        # The patch target is the first affected object by construction.
+        target_id = record.patch.target.object_id
         if target_id is None or target_id not in current.objects:
             return RollbackPreviewResult(
                 PatchStatus.CONFLICT,
@@ -1072,31 +1075,27 @@ def _path_value_or_none(root: Any, path: str) -> Any:
 def _apply_operation(
     root: Dict[str, Any],
     operation: PatchOperation,
-) -> Tuple[bool, Any, bool, Any]:
+) -> Tuple[bool, Any, bool, Any, str]:
     tokens = _parse_pointer(operation.path)
     parent, final = _resolve_parent(root, tokens)
+    effective_path = operation.path
+
     if isinstance(parent, dict):
         before_exists = final in parent
         before_value = copy.deepcopy(parent.get(final))
+    elif operation.op == PatchOperationType.ADD:
+        # JSON Patch add inserts into arrays. The '-' token means append.
+        index = len(parent) if final == "-" else _list_index(
+            final, len(parent), allow_end=True
+        )
+        before_exists = False
+        before_value = None
+        if final == "-":
+            effective_path = operation.path[:-1] + str(index)
     else:
-        if operation.op == PatchOperationType.ADD and final == "-":
-            before_exists = False
-            before_value = None
-        else:
-            try:
-                index = _list_index(
-                    final,
-                    len(parent),
-                    allow_end=(operation.op == PatchOperationType.ADD),
-                )
-                before_exists = index < len(parent)
-                before_value = copy.deepcopy(parent[index]) if before_exists else None
-            except _PathConflict:
-                if operation.op == PatchOperationType.ADD and final == "-":
-                    before_exists = False
-                    before_value = None
-                else:
-                    raise
+        index = _list_index(final, len(parent))
+        before_exists = True
+        before_value = copy.deepcopy(parent[index])
 
     if operation.expected_value_hash is not None:
         if not before_exists:
@@ -1135,12 +1134,13 @@ def _apply_operation(
         else:
             del parent[_list_index(final, len(parent))]
 
-    after_exists, after_value = _read_path(root, operation.path)
-    return before_exists, before_value, after_exists, after_value
+    after_exists, after_value = _read_path(root, effective_path)
+    return before_exists, before_value, after_exists, after_value, effective_path
 
 
 def _inverse_operation(
     operation: PatchOperation,
+    effective_path: str,
     before_exists: bool,
     before_value: Any,
     after_exists: bool,
@@ -1149,20 +1149,19 @@ def _inverse_operation(
     if operation.op == PatchOperationType.REPLACE:
         return PatchOperation(
             PatchOperationType.REPLACE,
-            operation.path,
+            effective_path,
             before_value,
             expected_value_hash=_hash_json(after_value),
         )
     if operation.op == PatchOperationType.ADD:
         return PatchOperation(
             PatchOperationType.REMOVE,
-            operation.path,
+            effective_path,
             expected_value_hash=_hash_json(after_value),
         )
     if not before_exists or after_exists:
         raise _InvalidOperation("cannot derive a safe inverse for the remove operation")
-    return PatchOperation(PatchOperationType.ADD, operation.path, before_value)
-
+    return PatchOperation(PatchOperationType.ADD, effective_path, before_value)
 
 def _default_schema_issues(snapshot: ProjectSnapshot) -> Tuple[PatchIssue, ...]:
     issues = []

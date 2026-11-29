@@ -1,4 +1,3 @@
-import copy
 import unittest
 
 from jsonschema import Draft202012Validator
@@ -6,6 +5,7 @@ from jsonschema import Draft202012Validator
 from studio_kernel import (
     InMemoryProject,
     PatchApproval,
+    PatchIssue,
     PatchOperation,
     PatchOperationType,
     PatchStatus,
@@ -236,7 +236,7 @@ class ProjectPatchApplyTests(unittest.TestCase):
             dependency_validator=lambda snapshot: (
                 # Custom validator is an additional domain-independent gate.
                 # It deliberately blocks this candidate to prove fail-closed behavior.
-                __import__("studio_kernel.project_patch", fromlist=["PatchIssue"]).PatchIssue(
+                PatchIssue(
                     "test_dependency_gate",
                     "Injected dependency validation failure.",
                     "Fix the dependency graph.",
@@ -285,6 +285,74 @@ class ProjectPatchRollbackTests(unittest.TestCase):
         rollback = engine.preview_rollback(project, "patch-health-001")
         self.assertEqual(rollback.status, PatchStatus.ROLLBACK_UNAVAILABLE)
         self.assertEqual(rollback.issues[0].code, "rollback_material_unavailable")
+
+    def test_rollback_uses_explicit_target_id_when_related_ids_sort_first(self):
+        relations = (
+            ObjectRelation(
+                "asset-void-scout",
+                "entity-void-scout",
+                ObjectRelationType.REFERENCES,
+            ),
+        )
+        project = make_project(relations=relations)
+        engine = ProjectPatchEngine()
+        preview = engine.preview(project, make_patch())
+        engine.apply(project, preview, approve(engine, preview))
+
+        rollback = engine.preview_rollback(project, "patch-health-001")
+        self.assertEqual(rollback.status, PatchStatus.READY)
+        self.assertEqual(rollback.preview.patch.target.object_id, "entity-void-scout")
+        self.assertEqual(
+            rollback.preview.affected_objects,
+            ("asset-void-scout", "entity-void-scout"),
+        )
+
+    def test_array_append_readback_and_inverse_rollback(self):
+        project = make_project()
+        engine = ProjectPatchEngine(retain_snapshots=False, retain_inverse_operations=True)
+        patch = make_patch(
+            operations=(
+                PatchOperation(PatchOperationType.ADD, "/tags/-", "boss"),
+            )
+        )
+        preview = engine.preview(project, patch)
+        self.assertEqual(preview.status, PatchStatus.READY)
+        self.assertEqual(preview.diff[0].path, "/tags/1")
+        self.assertTrue(preview.diff[0].after_exists)
+        self.assertEqual(preview.diff[0].after_value, "boss")
+
+        result = engine.apply(project, preview, approve(engine, preview))
+        self.assertEqual(result.readback[0].path, "/tags/1")
+        self.assertEqual(result.readback[0].actual_value, "boss")
+        self.assertEqual(project.read_object("entity-void-scout")["tags"], ["hostile", "boss"])
+
+        rollback = engine.preview_rollback(project, patch.patch_id)
+        self.assertEqual(rollback.status, PatchStatus.READY)
+        rollback_result = engine.apply(
+            project,
+            rollback.preview,
+            approve(engine, rollback.preview),
+        )
+        self.assertEqual(rollback_result.status, PatchStatus.APPLIED)
+        self.assertEqual(project.read_object("entity-void-scout")["tags"], ["hostile"])
+
+    def test_builtin_dependency_cycle_validation_fails_closed(self):
+        relations = (
+            ObjectRelation(
+                "entity-void-scout",
+                "asset-void-scout",
+                ObjectRelationType.DEPENDS_ON,
+            ),
+            ObjectRelation(
+                "asset-void-scout",
+                "entity-void-scout",
+                ObjectRelationType.DEPENDS_ON,
+            ),
+        )
+        project = make_project(relations=relations)
+        preview = ProjectPatchEngine().preview(project, make_patch())
+        self.assertEqual(preview.status, PatchStatus.INVALID)
+        self.assertEqual(preview.issues[0].code, "dependency_cycle")
 
     def test_rollback_refuses_to_overwrite_newer_project_revision(self):
         project = make_project()
