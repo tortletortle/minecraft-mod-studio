@@ -61,7 +61,7 @@
 
 ### 当前 main 是什么
 
-当前 main 的 HEAD 为 `569f855204c44dd704a00b83ce6eb32784e955c0`，由 PR #49 的 Studio Kernel 集成批次合并产生。除 V19/V23/V25 产品快照、测试和 main-first 规则外，主分支现已包含独立的 `studio-kernel/` Python 包：稳定项目对象/关系契约、六个常驻核心组件、模块注册与确定性解析，以及审批门控的 ProjectPatch 预览/应用/读回/回滚纯逻辑引擎。
+Studio Kernel v0.1 的产品代码集成提交为 `569f855204c44dd704a00b83ce6eb32784e955c0`，由 PR #49 合并产生；随后 PR #51 仅更新项目看板、变更日志和多智能体计划，以 docs-only Merge Commit `b300b42029f594135b2022910ee71c714590dd10` 合入 main。主线现已包含独立的 `studio-kernel/` Python 包：稳定项目对象/关系契约、六个常驻核心组件、模块注册与确定性解析，以及审批门控的 ProjectPatch 预览/应用/读回/回滚纯逻辑引擎。
 
 - README 的运行入口仍指向 Minecraft_Mod_Studio_V19.html。
 - V19 文件名是历史兼容名称，页面版本为 V2.5。
