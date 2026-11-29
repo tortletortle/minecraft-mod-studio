@@ -187,7 +187,7 @@ flowchart TD
 
 - PR #21 的 AI Template Library 负责工作流模板、任务路由和能力需求；它应成为本内核的模板层，而不是被替换。
 - PR #24 的 Mod Template Library 负责资源模板；通过统一 Project/Object Model 与 AI 任务连接。
-- PR #18–#23 的 AI God Mode 继续负责 Runtime Plane。
+- PR #18–#19、#22–#23 的 AI God Mode 继续负责 Runtime Plane。
 - PR #26–#27 的 AI Project Operator 继续负责 Project Plane，并逐步从只读分析走向受控 Patch。
 - PR #14–#16 的 Live Game Debugger 提供运行时观察能力。
 

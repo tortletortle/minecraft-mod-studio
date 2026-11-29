@@ -34,7 +34,7 @@
 
 - **AI Template Library（PR #21）**：定义 AI 如何处理一类任务，包括工作流模板、能力需求、输入和结果契约。
 - **Mod Template Library（PR #24）**：定义项目中可以创建的资源模板。它回答“创建什么”，AI Template Library 回答“AI 怎样完成任务”。
-- **AI God Mode（PR #18–#23）**：主要面向 Minecraft 运行时的命令发现、任务规划和受限世界操作。
+- **AI God Mode（PR #18–#19、#22–#23）**：主要面向 Minecraft 运行时的命令发现、任务规划和受限世界操作。
 - **AI Project Operator（PR #26–#27）**：主要面向编辑器项目本身的读取、分析和迁移规划。
 - **Live Game Debugger（PR #14–#16）**：提供受限的游戏运行时观察与操作能力。
 
