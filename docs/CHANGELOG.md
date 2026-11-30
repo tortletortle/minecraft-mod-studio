@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased — 2026-11-30
+- feat: 新增 V0.1 只读对象接入：通过 Studio Kernel ObjectResolver 解析 creature-project.json 生物摘要，并在一次任务入口中完成任务校验、能力依赖检查和资源引用检索。
+- security: 写意图默认拒绝；仅允许 entity.inspect / asset.reference.search；目标不唯一时要求用户选择；不写项目文件、不开放通用命令执行。
+- docs: 新增任务卡 3 的实现范围与限制说明。
 - docs: 新增 7 份 Minecraft Mod Studio AI 产品级架构设计文档，涵盖产品总体架构、项目/对象模型、统一 AI 内核、冒险创作、外部适配器和工作台交互。
 - docs: 在 README 增加 AI 产品架构文档入口。
 - 状态边界：本次仅新增 L0 设计文档与导航，不修改产品源码、Schema、MCP 接口或 Fabric 运行时；不代表相关能力已经实现。
