@@ -20,7 +20,7 @@ The six stable core identifiers are:
 - `core.policy-gate`
 - `core.result-reporter`
 
-Project context and object resolution have small deterministic implementations. TaskResolver validates structured task intent; it does not infer capabilities from natural language. PolicyGate is deliberately fail-closed and never grants approval in this version.
+Project context and object resolution have small deterministic implementations. TaskResolver validates structured task intent; it does not infer capabilities from natural language. PolicyGate is deliberately fail-closed and never grants write approval in this version.
 
 ## Register and resolve modules
 
@@ -70,9 +70,23 @@ Dependency versions are exact SemVer pins in 0.1. A missing module produces `mis
 
 A missing required capability returns `missing_required_capability` and an empty domain-module selection. The resolver never substitutes a similarly named capability.
 
+## V0.1 只读对象接入（任务卡 3）
+
+`V01ProjectReader` 读取 V0.1 生成的 `creature-project.json`，将其中的生物映射为现有 Kernel `ProjectObject` / `ObjectRegistry` 契约；目标解析仍由常驻 `CoreKernel.object_resolver` 完成，不复制第二套对象身份规则。
+
+`V01TaskRouter.route_file()` 将任务校验、能力依赖解析、目标解析和资源引用检索合并为一次入口。调用前需在常驻能力注册表中注册 `register_v01_readonly_adapter()`。当前只注册 `entity.inspect` 与 `asset.reference.search` 两项只读能力。
+
+- 默认 `read_only`；`plan_only` 只返回计划状态，不执行写入。
+- `write` 意图直接返回 `denied`；不调用文件写入接口，也不生成审批。
+- 多个目标匹配时返回 `selection_required` 和候选 objectId，必须由用户明确选择。
+- V0.1 文件没有对象 Revision 时，Kernel 使用导入快照 Revision 1，并在摘要中标记 `synthetic_import_snapshot`，不冒充源文件真实 Revision。
+- 资源检索只返回项目声明的相对资源引用（当前 V0.1 样例为模型文件路径）；不扫描任意目录，也不读取模型二进制内容。
+
+此接入不修改 V0.1 编译器/生成器，不写项目文件，不开放通用 shell、JavaScript 或命令执行能力。
+
 ## Scope boundary
 
-`ResolutionResult` is a deterministic load plan. It exposes only the six resident core IDs and the selected dependency closure as task context. It does not dynamically import/activate modules. Domain behavior, external adapters, project-file access, policy authorization, and Minecraft runtime integration remain out of scope. ProjectPatch is implemented separately below as pure in-memory logic.
+`ResolutionResult` is a deterministic load plan. It exposes only the six resident core IDs and the selected dependency closure as task context. It does not dynamically import/activate modules. Domain behavior, external adapters, project-file access, policy authorization, and Minecraft runtime integration remain out of scope except for the explicitly scoped V0.1 read-only bridge above. ProjectPatch is implemented separately below as pure in-memory logic.
 
 ## ProjectPatch: preview → approval → apply → read-back → rollback
 
