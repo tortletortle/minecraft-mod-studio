@@ -6,7 +6,7 @@
 - docs: 新增任务卡 3 的实现范围与限制说明。
 - docs: 新增 7 份 Minecraft Mod Studio AI 产品级架构设计文档，涵盖产品总体架构、项目/对象模型、统一 AI 内核、冒险创作、外部适配器和工作台交互。
 - docs: 在 README 增加 AI 产品架构文档入口。
-- 状态边界：本次仅新增 L0 设计文档与导航，不修改产品源码、Schema、MCP 接口或 Fabric 运行时；不代表相关能力已经实现。
+- PR #54 文档基线范围：当时仅新增 L0 架构文档与导航，未修改产品源码、Schema、MCP 接口或 Fabric 运行时；不代表后续任务卡能力已经实现。
 
 ## Studio Kernel v0.1 — 2026-11-30
 - 新增稳定项目对象/关系契约、Capability Manifest/Call/Result 数据契约及 JSON Schema。
