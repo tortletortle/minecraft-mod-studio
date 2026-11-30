@@ -9,6 +9,7 @@
 - [V0.1 工程说明](v0.1/README.md)
 - [项目源码映射](docs/PROJECT_SOURCE_MAP.md)
 - [项目进度看板](docs/PROJECT_STATUS_DASHBOARD_ZH.md)
+- [AI 产品架构设计文档](docs/architecture/README.md)：查看统一 AI 内核、项目/对象模型、冒险创作与工作台设计。
 
 ## 新架构模块
 
