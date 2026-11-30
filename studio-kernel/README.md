@@ -134,3 +134,18 @@ The generic engine validates JSON-compatible object shape, relation endpoints an
 Rollback is itself a new patch: it is previewed, explicitly approved, revision-checked and applied through the same gate. It is offered only while an original snapshot or explicit inverse operations are retained. Rollback refuses to overwrite project changes made after the original patch.
 
 This implementation is pure in-memory logic. It does not write files, use a database, authorize users, or implement domain-specific field rules.
+
+
+## V0.1 Fabric 外部适配器（任务卡 5）
+
+\`V01FabricExternalAdapter\` 只暴露注册能力 \`fabric.source.export\`。注册入口为 \`register_v01_fabric_adapter(kernel.capability_registry)\`；未注册、未知或越权能力会在访问项目状态前被拒绝。
+
+导出入口接收 Kernel 的 \`ProjectPatch\`、与该 Patch 精确绑定的 \`PatchPreview\`、显式 \`PatchApproval\`、\`InMemoryProject\` 和 Blockbench 源文件字节。适配器先调用现有 \`ProjectPatchEngine.apply()\`，核对实际读回值，再使用 V0.1 的 \`import_bbmodel()\` 与纯内存 \`compile_project()\` 生成文件映射，并解析读回 \`build.gradle\`、\`fabric.mod.json\`、\`creature-project.json\`、构建清单和 Java 源码。
+
+- 不复制或重写 V0.1 编译器；不调用会写入目录的 \`generator.generate()\`。
+- 输出仅为受路径约束的相对文件名与文本/二进制内容，不写项目目录。
+- Patch 预览必须由同一个 ProjectPatchEngine 创建，审批必须绑定该预览；缺少审批、预览不匹配或 Patch 冲突时不导出。
+- 当前只注册 \`fabric.source.export\`，不提供 shell、任意命令、任意 JavaScript 或动态模块执行接口。
+- \`fabricBuild\` 与 \`minecraftRuntime\` 在本任务中均明确标记 \`NOT_RUN\`；没有执行 Minecraft 启动或 Fabric 构建。
+
+本适配器的能力成熟度仅为针对 V0.1 样例的确定性源码导出与结构读回测试（roundtrip_tested）；不代表 Fabric 构建通过、游戏内运行通过或生产级版本兼容。
