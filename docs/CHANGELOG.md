@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased — 2026-11-30
+- feat: 新增 V0.1 Fabric 外部适配器，仅暴露注册能力 fabric.source.export；通过 ProjectPatchEngine 显式审批/应用/读回后，复用 V0.1 import_bbmodel + compile_project 生成内存文件映射，并对 build.gradle、fabric.mod.json、creature-project.json、构建清单和 Java 源码执行结构读回。
+- security: 未注册/未知能力拒绝；不调用文件写入型 generator、不提供 shell/命令执行接口；本任务 Fabric 构建与 Minecraft 运行均标记 NOT_RUN。
+- test: 新增 Fabric 适配器单测，覆盖 Patch 后导出文件/字段、导出结构读回与确定性、未注册能力拒绝、缺少审批拒绝。
 - feat: 新增 V0.1 只读对象接入：通过 Studio Kernel ObjectResolver 解析 creature-project.json 生物摘要，并在一次任务入口中完成任务校验、能力依赖检查和资源引用检索。
 - security: 写意图默认拒绝；仅允许 entity.inspect / asset.reference.search；目标不唯一时要求用户选择；不写项目文件、不开放通用命令执行。
 - docs: 新增任务卡 3 的实现范围与限制说明。

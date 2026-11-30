@@ -85,6 +85,17 @@ from .project_patch import (
     validate_project_patch,
 )
 
+from .fabric_adapter import (
+    AdapterCapabilityDenied,
+    AdapterExportError,
+    AdapterPatchRejected,
+    FabricAdapterError,
+    FabricExportReadback,
+    FabricExportResult,
+    V01FabricExternalAdapter,
+    register_v01_fabric_adapter,
+)
+
 from .resolver import (
     ModuleResolver,
     ResolutionIssue,
@@ -131,6 +142,14 @@ __all__ = [
     "TaskResolver",
     "V01ProjectReader",
     "V01ProjectSnapshot",
+    "V01FabricExternalAdapter",
+    "FabricAdapterError",
+    "AdapterCapabilityDenied",
+    "AdapterPatchRejected",
+    "AdapterExportError",
+    "FabricExportReadback",
+    "FabricExportResult",
+    "register_v01_fabric_adapter",
     "V01TaskRouter",
     "register_v01_readonly_adapter",
     "validate_project_patch",
