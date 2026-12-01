@@ -307,7 +307,8 @@ def _robust_high_latency_threshold(
     deviations = [abs(value - center) for value in residuals_ms]
     mad = statistics.median(deviations) if deviations else 0.0
     robust_noise = abs(center) + 6.0 * 1.4826 * mad
-    threshold = max(10.0, predicted_ms * 0.35, robust_noise)
+    # Keep a 1 ms timer-noise floor; the robust residual term dominates when observed noise is larger.
+    threshold = max(1.0, predicted_ms * 0.35, robust_noise)
     return threshold, {"residual_median_ms": center, "residual_mad_ms": mad}
 
 
