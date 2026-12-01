@@ -397,6 +397,8 @@ def _run_e2(
             "sample_count": len(samples),
             "training_samples": train_count,
             "holdout_samples": len(samples) - train_count,
+            "samples_wall_ms": [sample["wall_ms"] for sample in samples],
+            "samples_cpu_ms": [sample["cpu_ms"] for sample in samples],
         })
 
     calibration: dict[str, float] | None = None
@@ -614,8 +616,21 @@ def run_all(
                 max_holdout_error,
             )
             experiments["E2"] = e2
+            # Only use a predictor for anomaly detection after its holdout check passes.
+            if e2["status"] != "PASS":
+                calibration = None
+                residuals = []
         except Exception as exc:
             experiments["E2"] = {"status": "FAIL", "error": f"{type(exc).__name__}: {exc}"}
+
+    if calibration is not None and experiments["E1"].get("workload"):
+        baseline_complexity = float(experiments["E1"]["workload"]["complexity_units"])
+        predicted_baseline = predict_time_ms(calibration, baseline_complexity)
+        actual_baseline = float(experiments["E1"]["median_wall_ms"])
+        experiments["E1"]["predicted_wall_ms"] = predicted_baseline
+        experiments["E1"]["prediction_median_absolute_percentage_error"] = (
+            abs(actual_baseline - predicted_baseline) / max(predicted_baseline, 0.1)
+        )
 
     try:
         experiments["E3"] = _run_e3(
