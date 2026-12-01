@@ -44,6 +44,28 @@ V0.1 explicitly rejects rotated groups/cubes, per-face UV, multiple textures, me
 
 Every generated project includes creature-analysis.json with entity, bone, cube, animation, texture and handler counts. It does not claim to predict CPU, RAM, MSPT or FPS. Runtime measurements are a later stage.
 
+## EVD-01 — One-command execution verification demo
+
+Install the existing V0.1 requirements, then run all four execution-verification experiments from the repository root:
+
+    python -m pip install -r v0.1/requirements.txt
+    PYTHONPATH=v0.1 python -m execution_verification run-all
+
+The single command runs:
+
+1. E1 — repeated normal import/compile, output validation and deterministic fingerprint comparison.
+2. E2 — synthetic Blockbench workload scaling, linear cost-model fitting and held-out prediction check.
+3. E3 — controlled latency injection and robust high-latency detection.
+4. E4 — generated-file corruption injection and manifest/result validation.
+
+It writes report.json and report.md to a timestamped directory under the operating system temporary directory. Use --out PATH to choose an empty output directory. Options include --repeats, --batch-size, --extra-bones, --injected-delay-ms and --max-holdout-error.
+
+The timing model is deliberately a prototype: it predicts only the measured Python Blockbench import plus in-memory compile path, using workload features from this sample. It does not measure Gradle builds, Minecraft runtime ticks, client frame time or universal performance guarantees. E2 uses separate training and holdout samples; if prediction error exceeds the configured budget, the overall result is INCONCLUSIVE rather than falsely PASS.
+
+Example with an explicit report location:
+
+    PYTHONPATH=v0.1 python -m execution_verification run-all --out /tmp/mms-evd01
+
 ## Evidence levels
 
 - Schema and generator tests: automated Python tests.
@@ -51,19 +73,17 @@ Every generated project includes creature-analysis.json with entity, bone, cube,
 - GeckoLib compatibility: generated GeckoLib project compile on the same Fabric 26.2/JDK 25 toolchain.
 - In-world acceptance: separate manual-only Fabric GameTest workflow. It requires the user to explicitly run the workflow and check the Minecraft EULA confirmation; ordinary PR CI never accepts the EULA.
 
-
 ## Migrated pure-logic core
 
 The V0.1 package now also contains reusable logic modules extracted from the read-only V2.5 reference:
 
-- `creature_studio/core/archive.py`: bounded ZIP/JAR reading without filesystem extraction. It rejects traversal/absolute paths, backslashes, case-insensitive duplicates, symlinks, encrypted entries, unsupported compression, ZIP64/multi-disk archives, oversized entries/archives, local/central header disagreement, overlapping local records and CRC failures.
-- `creature_studio/behavior_graph.py`: typed graph validation, bounded simulation, step debugger/breakpoints and Java method generation. V3 function-library support is included in validation, simulation and code emission.
-- `creature_studio/function_library.py`: canonical function-pack export/import (256 KiB UTF-8 cap), atomic merge and referenced-signature protection.
-- `creature_studio/function_editor.py`: pure expression-editor helpers for operator availability, type inference, expression construction, typed input slots and safe commit.
-- `creature_studio/state_machine.py`: deterministic defaults, normalization, validation, condition evaluation and priority-based transition selection. Runtime animation synchronization and editor UI are not yet wired into the generated creature.
-- `creature_studio/compiler.py`: pure in-memory project compilation to a deterministic path/content map and SHA-256 manifest. `generator.py` is the filesystem adapter that writes the compilation result.
+- creature_studio/core/archive.py: bounded ZIP/JAR reading without filesystem extraction. It rejects traversal/absolute paths, backslashes, case-insensitive duplicates, symlinks, encrypted entries, unsupported compression, ZIP64/multi-disk archives, oversized entries/archives, local/central header disagreement, overlapping local records and CRC failures.
+- creature_studio/behavior_graph.py: typed graph validation, bounded simulation, step debugger/breakpoints and Java method generation. V3 function-library support is included in validation, simulation and code emission.
+- creature_studio/function_library.py: canonical function-pack export/import (256 KiB UTF-8 cap), atomic merge and referenced-signature protection.
+- creature_studio/function_editor.py: pure expression-editor helpers for operator availability, type inference, expression construction, typed input slots and safe commit.
+- creature_studio/state_machine.py: deterministic defaults, normalization, validation, condition evaluation and priority-based transition selection. Runtime animation synchronization and editor UI are not yet wired into the generated creature.
+- creature_studio/compiler.py: pure in-memory project compilation to a deterministic path/content map and SHA-256 manifest. generator.py is the filesystem adapter that writes the compilation result.
 
 These are migrated logic capabilities, not a claim that every legacy editor workflow is already connected to the V0.1 creature schema or runtime. The remaining parity work is tracked in PR #45.
-
 
 The unified local test entry runs the migrated archive, behavior graph, function library/editor, state-machine and pure-compiler regression suites. A passing unit suite validates these pure logic modules; it does not claim their UI or Minecraft runtime wiring is complete.
