@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
@@ -28,28 +29,52 @@ class ExecutionVerificationTests(unittest.TestCase):
         cls.project = json.loads(cls.project_path.read_text(encoding="utf-8"))
         cls.model_path = SAMPLE / "void_scout.bbmodel"
 
-    def test_real_compiler_output_passes_manifest_and_result_validation(self):
+    def _compile_sample(self):
         model = import_bbmodel(self.model_path)
         compilation = compile_project(self.project, model, self.model_path.read_bytes())
+        return model, compilation
 
-        result = validate_compilation(compilation.files)
+    def test_real_compiler_output_passes_manifest_and_semantic_validation(self):
+        model, compilation = self._compile_sample()
+
+        result = validate_compilation(compilation.files, self.project, model)
 
         self.assertEqual(result["status"], "VALID")
         self.assertGreater(result["file_count"], 0)
         self.assertEqual(result["mod_id"], self.project["project"]["modId"])
 
     def test_result_validator_detects_tampered_generated_file(self):
-        model = import_bbmodel(self.model_path)
-        compilation = compile_project(self.project, model, self.model_path.read_bytes())
+        model, compilation = self._compile_sample()
         corrupted = dict(compilation.files)
         target = "src/main/resources/fabric.mod.json"
         corrupted[target] = "{}\n"
 
         with self.assertRaisesRegex(ResultValidationError, "SHA-256 mismatch"):
-            validate_compilation(corrupted)
+            validate_compilation(corrupted, self.project, model)
 
         # Fault injection must not mutate the original compilation result.
-        self.assertEqual(validate_compilation(compilation.files)["status"], "VALID")
+        self.assertEqual(
+            validate_compilation(compilation.files, self.project, model)["status"],
+            "VALID",
+        )
+
+    def test_result_validator_detects_semantic_mismatch_even_if_manifest_is_rehashed(self):
+        model, compilation = self._compile_sample()
+        corrupted = dict(compilation.files)
+
+        analysis = json.loads(corrupted["creature-analysis.json"])
+        analysis["metrics"]["bones"] += 1
+        analysis_text = json.dumps(analysis, indent=2) + "\n"
+        corrupted["creature-analysis.json"] = analysis_text
+
+        manifest = json.loads(corrupted["studio-build-manifest.json"])
+        manifest["files"]["creature-analysis.json"]["sha256"] = hashlib.sha256(
+            analysis_text.encode("utf-8")
+        ).hexdigest()
+        corrupted["studio-build-manifest.json"] = json.dumps(manifest, indent=2) + "\n"
+
+        with self.assertRaisesRegex(ResultValidationError, "bone count"):
+            validate_compilation(corrupted, self.project, model)
 
     def test_scaled_blockbench_fixture_adds_expected_bones_and_cubes(self):
         original = import_bbmodel(self.model_path)
