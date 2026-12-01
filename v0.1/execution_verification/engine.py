@@ -62,7 +62,11 @@ def _files_fingerprint(files: Mapping[str, str | bytes]) -> str:
     return digest.hexdigest()
 
 
-def validate_compilation(files: Mapping[str, str | bytes]) -> dict[str, Any]:
+def validate_compilation(
+    files: Mapping[str, str | bytes],
+    expected_project: dict[str, Any] | None = None,
+    expected_model: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Validate the compiler output map without writing to the user's project."""
     missing = sorted(REQUIRED_OUTPUTS - set(files))
     if missing:
@@ -107,6 +111,34 @@ def validate_compilation(files: Mapping[str, str | bytes]) -> dict[str, Any]:
         raise ResultValidationError("creature-analysis.json has an unexpected analysis type")
     if not isinstance(project.get("schemaVersion"), str):
         raise ResultValidationError("Generated creature project has no schema version")
+    if manifest.get("modId") != fabric["id"]:
+        raise ResultValidationError("Build manifest mod id does not match Fabric metadata")
+
+    if expected_project is not None:
+        if project != expected_project:
+            raise ResultValidationError("Generated creature project differs from the requested input project")
+        expected_mod_id = expected_project["project"]["modId"]
+        expected_mc_version = expected_project["target"]["minecraftVersion"]
+        if fabric["id"] != expected_mod_id:
+            raise ResultValidationError("Fabric metadata mod id does not match the requested project")
+        if fabric.get("depends", {}).get("minecraft") != expected_mc_version:
+            raise ResultValidationError("Fabric Minecraft dependency does not match the requested target")
+
+    metrics = analysis.get("metrics")
+    if not isinstance(metrics, dict):
+        raise ResultValidationError("creature-analysis.json has no valid metrics object")
+    if expected_model is not None:
+        expected_bones = len(expected_model["bones"])
+        expected_cubes = sum(len(bone["cubes"]) for bone in expected_model["bones"])
+        expected_texture_pixels = (
+            expected_model["textureSize"][0] * expected_model["textureSize"][1]
+        )
+        if metrics.get("bones") != expected_bones:
+            raise ResultValidationError("Static analysis bone count does not match imported model")
+        if metrics.get("cubes") != expected_cubes:
+            raise ResultValidationError("Static analysis cube count does not match imported model")
+        if metrics.get("texturePixels") != expected_texture_pixels:
+            raise ResultValidationError("Static analysis texture size does not match imported model")
 
     return {
         "status": "VALID",
@@ -130,19 +162,19 @@ def _measure_batch(
     model_path: Path,
     batch_size: int,
 ) -> dict[str, Any]:
-    compilations: list[CompilationResult] = []
+    compilations: list[tuple[CompilationResult, dict[str, Any]]] = []
     start_wall = time.perf_counter_ns()
     start_cpu = time.process_time_ns()
     for _ in range(batch_size):
-        compilation, _ = _compile_once(project, model_path)
-        compilations.append(compilation)
+        compilation, model = _compile_once(project, model_path)
+        compilations.append((compilation, model))
     elapsed_wall = (time.perf_counter_ns() - start_wall) / 1_000_000 / batch_size
     elapsed_cpu = (time.process_time_ns() - start_cpu) / 1_000_000 / batch_size
 
     fingerprints = []
     validation_results = []
-    for compilation in compilations:
-        validation_results.append(validate_compilation(compilation.files))
+    for compilation, model in compilations:
+        validation_results.append(validate_compilation(compilation.files, project, model))
         fingerprints.append(_files_fingerprint(compilation.files))
 
     if len(set(fingerprints)) != 1:
@@ -165,8 +197,8 @@ def _measure_python_heap_peak(project: dict[str, Any], model_path: Path) -> int:
     else:
         tracemalloc.reset_peak()
     try:
-        compilation, _ = _compile_once(project, model_path)
-        validate_compilation(compilation.files)
+        compilation, model = _compile_once(project, model_path)
+        validate_compilation(compilation.files, project, model)
         _, peak = tracemalloc.get_traced_memory()
         return peak
     finally:
@@ -288,15 +320,15 @@ def predict_time_ms(model: Mapping[str, float], complexity_units: float) -> floa
     return max(0.1, prediction)
 
 
-def _median_absolute_percentage_error(
+def _absolute_percentage_errors(
     observations: list[tuple[float, float, float]],
     model: Mapping[str, float],
-) -> float:
-    errors = []
-    for complexity, actual_ms, _ in observations:
-        predicted = predict_time_ms(model, complexity)
-        errors.append(abs(actual_ms - predicted) / max(predicted, 0.1))
-    return statistics.median(errors) if errors else math.inf
+) -> list[float]:
+    return [
+        abs(actual_ms - predict_time_ms(model, complexity))
+        / max(predict_time_ms(model, complexity), 0.1)
+        for complexity, actual_ms, _ in observations
+    ]
 
 
 def _robust_high_latency_threshold(
@@ -405,13 +437,22 @@ def _run_e2(
     calibration: dict[str, float] | None = None
     residuals: list[float] = []
     holdout_error: float | None = None
+    holdout_max_error: float | None = None
     status = "INCONCLUSIVE"
+    max_accepted_outlier_error = 0.75
     try:
         calibration = fit_linear_model(training_points)
         for complexity, actual_ms, _ in holdout_points:
             residuals.append(actual_ms - predict_time_ms(calibration, complexity))
-        holdout_error = _median_absolute_percentage_error(holdout_points, calibration)
-        if not errors and holdout_points and holdout_error <= max_holdout_error:
+        holdout_errors = _absolute_percentage_errors(holdout_points, calibration)
+        holdout_error = statistics.median(holdout_errors) if holdout_errors else math.inf
+        holdout_max_error = max(holdout_errors) if holdout_errors else math.inf
+        if (
+            not errors
+            and holdout_points
+            and holdout_error <= max_holdout_error
+            and holdout_max_error <= max_accepted_outlier_error
+        ):
             status = "PASS"
     except (VerificationError, statistics.StatisticsError) as exc:
         errors.append(f"calibration: {exc}")
@@ -423,7 +464,9 @@ def _run_e2(
         "training_sample_count": len(training_points),
         "holdout_sample_count": len(holdout_points),
         "holdout_median_absolute_percentage_error": holdout_error,
+        "holdout_max_absolute_percentage_error": holdout_max_error,
         "max_accepted_holdout_error": max_holdout_error,
+        "max_accepted_holdout_outlier_error": max_accepted_outlier_error,
         "holdout_residuals_ms": residuals,
         "errors": errors,
         "interpretation": (
@@ -465,11 +508,11 @@ def _run_e3(
 
     start_wall = time.perf_counter_ns()
     start_cpu = time.process_time_ns()
-    compilation, _ = _compile_once(project, model_path)
+    compilation, compiled_model = _compile_once(project, model_path)
     time.sleep(max(0.0, injected_delay_ms) / 1000.0)
     actual_wall = (time.perf_counter_ns() - start_wall) / 1_000_000
     actual_cpu = (time.process_time_ns() - start_cpu) / 1_000_000
-    validation = validate_compilation(compilation.files)
+    validation = validate_compilation(compilation.files, project, compiled_model)
     detected = actual_wall > predicted + threshold
 
     return {
@@ -488,8 +531,8 @@ def _run_e3(
 
 
 def _run_e4(project: dict[str, Any], model_path: Path) -> dict[str, Any]:
-    compilation, _ = _compile_once(project, model_path)
-    clean_validation = validate_compilation(compilation.files)
+    compilation, compiled_model = _compile_once(project, model_path)
+    clean_validation = validate_compilation(compilation.files, project, compiled_model)
     corrupted = dict(compilation.files)
     target = "src/main/resources/fabric.mod.json"
     corrupted[target] = "{}\n"
@@ -497,12 +540,14 @@ def _run_e4(project: dict[str, Any], model_path: Path) -> dict[str, Any]:
     detected = False
     rejection_reason = None
     try:
-        validate_compilation(corrupted)
+        validate_compilation(corrupted, project, compiled_model)
     except ResultValidationError as exc:
         detected = True
         rejection_reason = str(exc)
 
-    original_still_valid = validate_compilation(compilation.files)["status"] == "VALID"
+    original_still_valid = validate_compilation(
+        compilation.files, project, compiled_model
+    )["status"] == "VALID"
     return {
         "status": "PASS" if detected and original_still_valid else "FAIL",
         "corrupted_file": target,
