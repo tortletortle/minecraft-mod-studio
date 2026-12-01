@@ -390,14 +390,14 @@ def _run_e2(
     train_count = max(3, repeats - 2)
 
     for extra in extra_bones:
-        model_path = source_model if extra == 0 else create_scaled_model(
-            source_model, temp_root / f"scaled-plus-{extra:03d}.bbmodel", extra
-        )
-        model = import_bbmodel(model_path)
-        source_size = model_path.stat().st_size
-        workload = workload_metrics(model, source_size)
-
+        workload = None
         try:
+            model_path = source_model if extra == 0 else create_scaled_model(
+                source_model, temp_root / f"scaled-plus-{extra:03d}.bbmodel", extra
+            )
+            model = import_bbmodel(model_path)
+            source_size = model_path.stat().st_size
+            workload = workload_metrics(model, source_size)
             _measure_batch(project, model_path, batch_size)  # per-scale warm-up
             samples = [_measure_batch(project, model_path, batch_size) for _ in range(repeats)]
         except Exception as exc:
