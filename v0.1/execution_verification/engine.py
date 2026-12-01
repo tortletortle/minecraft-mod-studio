@@ -567,7 +567,7 @@ def run_all(
     batch_size: int = 3,
     extra_bones: tuple[int, ...] = (0, 4, 12),
     injected_delay_ms: float = 300.0,
-    max_holdout_error: float = 0.75,
+    max_holdout_error: float = 0.35,
 ) -> dict[str, Any]:
     if repeats < 5:
         raise ValueError("repeats must be at least 5 so the model has training and holdout samples")
@@ -716,7 +716,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--batch-size", type=int, default=3)
     run.add_argument("--extra-bones", type=_parse_extra_bones, default=(0, 4, 12))
     run.add_argument("--injected-delay-ms", type=float, default=300.0)
-    run.add_argument("--max-holdout-error", type=float, default=0.75)
+    run.add_argument("--max-holdout-error", type=float, default=0.35)
     args = parser.parse_args(argv)
 
     try:
