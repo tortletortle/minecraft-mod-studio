@@ -27,6 +27,7 @@
 | [冒险内容创作架构](ADVENTURE_CREATION_ARCHITECTURE_ZH.md) | 任务书、任务图、NPC、剧情、地图、建筑和整合包 |
 | [外部工具适配器架构](EXTERNAL_ADAPTER_ARCHITECTURE_ZH.md) | 复用 Blockbench、GeckoLib、Fabric 等成熟生态 |
 | [工作台与 AI 交互设计](WORKBENCH_UX_DESIGN_ZH.md) | 自然语言入口、对象编辑、AI 计划、预览、性能与测试体验 |
+| [工程质量标准 v1.0](../ENGINEERING_QUALITY_STANDARD_ZH.md) | 统一设计、Demo、实现、测试、合并后系统审查、性能门禁与技术债规则 |
 
 ## 与已有研发线的关系
 
