@@ -153,9 +153,28 @@ class PluginRegistry:
                 granted = set(permissions or [])
                 if not granted.issubset(requested) or not granted.issubset(ALLOWED_PERMISSIONS):
                     return {"status": "denied", "reason": "permission_not_declared_or_not_allowlisted"}
+                missing = [
+                    dependency["pluginId"]
+                    for dependency in plugin["dependencies"]
+                    if not any(
+                        installed["pluginId"] == dependency["pluginId"] and installed["enabled"]
+                        for installed in data["plugins"]
+                    )
+                ]
+                if missing:
+                    return {"status": "blocked", "reason": "missing_or_disabled_dependencies", "dependencies": missing}
                 plugin["grantedPermissions"] = sorted(granted)
                 plugin["enabled"] = True
             else:
+                dependents = [
+                    installed["pluginId"]
+                    for installed in data["plugins"]
+                    if installed["pluginId"] != plugin_id
+                    and installed["enabled"]
+                    and any(dependency.get("pluginId") == plugin_id for dependency in installed["dependencies"])
+                ]
+                if dependents:
+                    return {"status": "blocked", "reason": "enabled_dependents_require_plugin", "dependents": dependents}
                 plugin["enabled"] = False
                 plugin["grantedPermissions"] = []
             self._save(data)
