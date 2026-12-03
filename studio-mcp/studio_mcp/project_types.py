@@ -38,6 +38,17 @@ PROJECT_TYPES: dict[str, dict[str, Any]] = {
 }
 
 
+ASSET_FILE_RULES: dict[str, dict[str, Any]] = {
+    "textures": {"folder": "textures", "extensions": {".png"}},
+    "models": {"folder": "models", "extensions": {".json"}},
+    "sounds": {"folder": "sounds", "extensions": {".ogg"}},
+    "particles": {"folder": "particles", "extensions": {".json"}},
+    "languages": {"folder": "lang", "extensions": {".json"}},
+    "fonts": {"folder": "font", "extensions": {".json"}},
+    "shaders": {"folder": "shaders", "extensions": {".fsh", ".vsh", ".glsl"}},
+    "atlases": {"folder": "atlases", "extensions": {".json"}},
+}
+
 DATAPACK_FILE_RULES: dict[str, dict[str, Any]] = {
     "recipes": {"folder": "recipe", "extensions": {".json"}},
     "loot_tables": {"folder": "loot_table", "extensions": {".json"}},
