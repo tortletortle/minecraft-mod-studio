@@ -19,7 +19,6 @@ from typing import Any, Mapping
 from creature_studio.blockbench import export_bbmodel, import_bbmodel
 from creature_studio.compiler import CompilationResult, GenerationError, compile_project
 from creature_studio.core.archive import read_archive
-from creature_studio.generator import generate
 from creature_studio.schema import validate_project
 from studio_kernel.project_patch import (
     InMemoryProject,
