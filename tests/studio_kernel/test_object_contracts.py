@@ -7,6 +7,7 @@ from studio_kernel import (
     ObjectSource,
     ObjectSourceType,
     ProjectObject,
+    ProjectIR,
     ProjectType,
     validate_object_id,
     validate_object_relation,
@@ -30,6 +31,7 @@ def make_object(object_id="entity-void-scout", project_id="project-main"):
 class ObjectIdentityTests(unittest.TestCase):
     def test_valid_object_id_is_accepted(self):
         self.assertEqual(validate_object_id("entity-void-scout"), "entity-void-scout")
+        self.assertEqual(validate_object_id("iron_key.v2"), "iron_key.v2")
 
     def test_invalid_object_ids_are_rejected(self):
         for value in ("Entity Void Scout", "entity/void", "entity-", "UPPERCASE", "../entity"):
@@ -62,40 +64,35 @@ class ObjectIdentityTests(unittest.TestCase):
 
 
 class ObjectRelationshipTests(unittest.TestCase):
-    def test_all_seven_relationship_types_are_valid(self):
+    def test_all_project_ir_relationship_types_are_valid(self):
         values = {
-            "owns",
-            "references",
-            "depends_on",
-            "derived_from",
-            "overrides",
-            "implements",
-            "located_at",
+            "owns", "references", "depends_on", "derived_from", "overrides",
+            "implements", "located_at", "drop_item", "recipe_input", "recipe_output",
+            "quest_target", "quest_reward", "quest_objective", "npc_dialogue",
+            "uses_model", "uses_texture", "uses_animation", "uses_sound",
+            "uses_behavior", "uses_mechanic", "contains", "item_effect_link",
+            "item_recipe", "item_gui_link",
         }
         self.assertEqual({item.value for item in ObjectRelationType}, values)
         for relation_type in ObjectRelationType:
             relation = ObjectRelation("entity-a", "asset-a", relation_type)
-            validate_object_relation(
-                {
-                    "sourceObjectId": relation.source_object_id,
-                    "targetObjectId": relation.target_object_id,
-                    "relationType": relation.relation_type.value,
-                }
-            )
+            validate_object_relation({
+                "sourceObjectId": relation.source_object_id,
+                "targetObjectId": relation.target_object_id,
+                "relationType": relation.relation_type.value,
+            })
 
     def test_unknown_relationship_type_is_rejected(self):
         with self.assertRaises(ValueError):
-            ObjectRelationType("contains")
+            ObjectRelationType("not_a_relation")
 
     def test_relationship_schema_rejects_unknown_relationship_type(self):
         with self.assertRaises(ContractValidationError):
-            validate_object_relation(
-                {
-                    "sourceObjectId": "entity-a",
-                    "targetObjectId": "asset-a",
-                    "relationType": "contains",
-                }
-            )
+            validate_object_relation({
+                "sourceObjectId": "entity-a",
+                "targetObjectId": "asset-a",
+                "relationType": "not_a_relation",
+            })
 
 
 class ObjectRegistryTests(unittest.TestCase):
@@ -111,6 +108,37 @@ class ObjectRegistryTests(unittest.TestCase):
             ObjectRegistry(
                 project_id="project-main",
                 objects=(make_object(project_id="project-other"),),
+            )
+
+    def test_registry_rejects_dangling_relations(self):
+        with self.assertRaisesRegex(ValueError, "relations must reference"):
+            ObjectRegistry(
+                project_id="project-main",
+                objects=(make_object(),),
+                relations=(ObjectRelation("entity-void-scout", "asset-missing", ObjectRelationType.REFERENCES),),
+            )
+
+    def test_project_ir_binds_metadata_to_object_registry(self):
+        registry = ObjectRegistry(project_id="project-main", objects=(make_object(),))
+        project = ProjectIR(
+            project_id="project-main",
+            project_type=ProjectType.MOD_PROJECT,
+            schema_version="1.0.0",
+            revision=1,
+            name="Test Mod",
+            target={"minecraftVersion": "26.2"},
+            object_registry=registry,
+        )
+        self.assertEqual("project-main", project.object_registry.project_id)
+        with self.assertRaises(ValueError):
+            ProjectIR(
+                project_id="project-other",
+                project_type=ProjectType.MOD_PROJECT,
+                schema_version="1.0.0",
+                revision=1,
+                name="Wrong",
+                target={"minecraftVersion": "26.2"},
+                object_registry=registry,
             )
 
 
