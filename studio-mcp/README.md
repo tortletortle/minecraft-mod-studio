@@ -88,7 +88,7 @@ Claude Desktop：
 
 ## Resource Pack、Adventure 与 Modpack 文件导入/导出
 
-先用 studio_multi_project_asset_import_file 导入文件。Resource Pack 路径必须符合 assets/<namespace>/<folder>/<file>；Adventure Data Pack 路径必须符合 data/<namespace>/<folder>/<file>（tags 还需分类子目录），并与资源类型和扩展名匹配。导入文件会记录 SHA-256；导出前会校验文件存在性、路径边界和哈希。Resource Pack 使用 studio_multi_project_resource_pack_export；Adventure 使用 studio_multi_project_adventure_datapack_export。Minecraft 1.21.9+ / 26.x 提供 min_format/max_format，旧版本使用 pack_format。MMS 不会根据 Minecraft 版本字符串猜测 pack_format。
+先用 studio_multi_project_asset_import_file 导入文件。Resource Pack 路径必须符合 assets/<namespace>/<folder>/<file>；Adventure Data Pack 路径必须符合 data/<namespace>/<folder>/<file>（tags 还需分类子目录），并与资源类型和扩展名匹配。导入文件会记录 SHA-256；导出前会校验文件存在性、路径边界和哈希。Resource Pack 使用 studio_multi_project_resource_pack_export；Adventure 使用 studio_multi_project_adventure_datapack_export。Modpack 使用 studio_multi_project_modpack_entry_add 添加 Modrinth 下载项（SHA-1、SHA-512、HTTPS URL、fileSize）或 CurseForge project/file ID，并通过 studio_multi_project_modrinth_export / studio_multi_project_curseforge_export 生成 .mrpack / manifest ZIP。覆盖文件可放入 overrides/、client-overrides/、server-overrides/；第三方 Mod JAR 不通过覆盖文件导入器打包。Minecraft 1.21.9+ / 26.x 提供 min_format/max_format，旧版本使用 pack_format。
 
 ## Structure Studio 与 Plugin SDK
 
