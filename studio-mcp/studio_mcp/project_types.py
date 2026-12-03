@@ -486,6 +486,32 @@ class MultiProjectManager:
         self._atomic_write(folder / "snapshot.json", _canonical(manifest))
         return {"status": "snapshotted", **manifest}
 
+
+    def pack_format_lookup(self, minecraft_version: str = "") -> dict[str, Any]:
+        """Resolve exact known resource/data pack format metadata without guessing."""
+        version = minecraft_version.strip() if isinstance(minecraft_version, str) else ""
+        if not version:
+            _path, data = self._load_active()
+            version = data["target"]["minecraftVersion"]
+        catalog_path = Path(__file__).resolve().parents[1] / "catalog" / "minecraft-pack-formats-v1.json"
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        entry = catalog.get("versions", {}).get(version)
+        if not isinstance(entry, dict):
+            return {
+                "status": "unknown_version",
+                "minecraftVersion": version,
+                "message": "No exact format record is available. Read resource_pack_version/resource_pack_version_minor and data_pack_version/data_pack_version_minor from the target client version.json.",
+                "source": "target Minecraft client version.json",
+            }
+        return {
+            "status": "available",
+            "minecraftVersion": version,
+            "resourcePack": copy.deepcopy(entry["resourcePack"]),
+            "dataPack": copy.deepcopy(entry["dataPack"]),
+            "metadataMode": "modern_min_max",
+            "source": catalog.get("sources", []),
+        }
+
     def export_plan(self) -> dict[str, Any]:
         path, data = self._load_active()
         validation = self.validate()
