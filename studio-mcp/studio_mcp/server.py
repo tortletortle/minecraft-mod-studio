@@ -99,6 +99,9 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
             "domainModel": domain_store.catalog(),
             "templateLibrary": {"path": "studio-mcp/catalog/mod-templates-v1.json", "templateCount": 21, "categories": ["items", "blocks", "mobs", "quests", "effects", "guis", "recipes", "worldgen"]},
             "aiTemplateLibrary": {"path": "studio-mcp/catalog/ai-templates-v1.json", "templateCount": ai_templates.count, "tools": ["studio_ai_template_list", "studio_ai_template_get", "studio_ai_task_route", "studio_ai_template_capabilities", "studio_ai_task_prepare"]},
+            "runtimeTools": ["mms_game_status", "mms_list_nearby_entities", "mms_inspect_entity", "mms_inspect_block", "mms_read_entity_attributes", "mms_move_player", "mms_look_player", "mms_stop_player", "mms_set_entity_attribute", "mms_reset_entity_attributes", "mms_trigger_animation"],
+            "godModeTools": ["mms_search_commands", "mms_plan_command_task", "mms_inspect_command", "mms_validate_command", "mms_plan_command_batch"],
+            "runtimeConnection": "Optional --connection-file points to the local authenticated Fabric Companion descriptor. Runtime tools return runtime_unavailable without it.",
             "runtimeGenerationBoundary": "The domain asset registry supports typed project data, relations and templates. Runtime generation remains available only where a backend explicitly implements it; the V0.1 compiler currently generates its creature pipeline.",
             "legacyPolicy": "V2.5 HTML is read-only reference material and is not used as a live backend.",
             "safety": {
