@@ -117,6 +117,7 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
             "resourcePackFileRules": {"textures": "PNG", "models": "JSON", "sounds": "OGG", "particles": "JSON", "languages": "JSON", "fonts": "JSON", "shaders": "FSH/VSH/GLSL", "atlases": "JSON"},
             "resourcePackFormatMetadata": {"modern": ["min_format", "max_format"], "legacy": ["pack_format"]},
             "adventureDataPack": {"rawImportedFilesZipExport": "available", "customQuestNpcDialogueRuntime": "not_implemented"},
+            "modpackExport": {"modrinthMrpack": "available_if_valid_mod_entries_and_loader_metadata", "curseforgeZip": "available_if_valid_provider_ids_and_supported_loader", "overrideFiles": ["overrides", "client-overrides", "server-overrides"]},
             "registeredToolCount": len(tool_catalog),
             "runtimeConnection": "Optional --connection-file points to the local authenticated Fabric Companion descriptor. Runtime tools return runtime_unavailable without it.",
             "runtimeGenerationBoundary": "The domain asset registry supports typed project data, relations and templates. Runtime generation remains available only where a backend explicitly implements it; the V0.1 compiler currently generates its creature pipeline.",
