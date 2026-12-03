@@ -44,7 +44,7 @@ def _slug(value: str) -> str:
 class DomainAssetStore:
     """Versioned domain-object facade backed by the canonical unified studio.project.json Project IR.
 
-    The V0.1 creature compiler remains authoritative for generated runtime code.
+    The V0.1 creature compiler remains authoritative for creature-specific runtime code; the shared domain generator emits basic Items, Blocks, Recipes, Loot Tables and Advancements.
     This store provides typed project objects for the wider product domains without
     pretending that unsupported domains already have Fabric code generators.
     """
@@ -151,7 +151,7 @@ class DomainAssetStore:
             ],
             "objectIdentity": ["id", "kind", "revision", "source", "createdAt", "updatedAt"],
             "persistence": "studio.project.json; shared canonical Project IR for all project types",
-            "runtimeBoundary": "Domain objects are persisted and validated independently from generated runtime support. The V0.1 creature compiler only generates its declared creature feature set.",
+            "runtimeBoundary": "All 42 domain object collections are persisted in studio.project.json and validated through the Studio Kernel Project IR. Basic Item, Block, Recipe, Loot Table and Advancement generation is connected; other kinds retain explicit backend gaps.",
         }
 
     def list_assets(self, kind: str = "", query: str = "", limit: int = 200) -> dict[str, Any]:
