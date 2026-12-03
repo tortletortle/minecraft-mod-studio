@@ -30,9 +30,11 @@ def build_server(workspace: ProjectWorkspace) -> MCPServer:
     read_only = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
     mutating = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
     build_action = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
+    tool_catalog: list[str] = []
 
     def register(category: str, annotations: ToolAnnotations):
         def decorate(function):
+            tool_catalog.append(function.__name__)
             @wraps(function)
             def tracked(*args, **kwargs):
                 started = time.perf_counter()
@@ -299,21 +301,7 @@ def build_server(workspace: ProjectWorkspace) -> MCPServer:
     @register("telemetry", read_only)
     def studio_telemetry_analyze() -> dict[str, Any]:
         """Analyze repeated calls, hot tools, errors and unused registered tools."""
-        names = (
-            "studio_capabilities",
-            "studio_workspace_list_projects",
-            "studio_project_create",
-            "studio_project_open",
-            "studio_project_info",
-            "studio_project_validate",
-            "studio_project_patch_preview",
-            "studio_project_patch_apply",
-            "studio_model_inspect",
-            "studio_project_compile",
-            "studio_project_generate",
-            "studio_gradle_build",
-        )
-        return workspace.telemetry.analyze(names)
+        return workspace.telemetry.analyze(tuple(tool_catalog))
 
     return server
 
