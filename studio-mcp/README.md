@@ -9,7 +9,7 @@
 | V0.1 项目管理 | Fabric 生物模组项目创建、发现、打开、关闭、读取、校验、快照 |
 | 多项目类型 | Resource Pack、Adventure、Modpack 独立生命周期；各自的资产 CRUD、关系、依赖图、模板实例化、快照和导出计划 |
 | ProjectPatch | 预览、显式审批、应用、Revision/SHA 冲突保护、读回 |
-| 多领域项目对象 | 42 类对象集合的 CRUD、稳定 ID、Revision、关系和依赖图 |
+| 多领域项目对象 | 统一 Project IR 中的 42 类对象 CRUD、稳定 ID、Revision、24 种关系和依赖图 |
 | 模组资源模板 | 21 个双语模板，搜索、详情、实例化 |
 | AI 工作流模板 | 7 个模板，任务路由、输入绑定、能力检查、准备任务 |
 | Blockbench | 模型检查、导入绑定、往返验证 |
@@ -17,7 +17,7 @@
 | 资源分析 | .bbmodel、ZIP/JAR 安全只读分析 |
 | Live Game Debugger | 11 个类型化工具 |
 | AI God Mode | 5 个只读命令检索、语法检查和风险预览工具 |
-| Structure Studio | 体素结构、房间图、校验和导出计划 |
+| Structure Studio | 体素结构、房间图、校验、原生 gzip NBT 和 Data Pack ZIP 导出 |
 | Plugin SDK | 数据型插件安装、权限、启停和依赖管理（不执行插件代码） |
 | 遥测 | 工具调用、耗时、错误、重复调用分析；不保存原始参数值 |
 
@@ -57,7 +57,7 @@ Claude Desktop：
 2. Fabric 生物模组项目使用 studio_workspace_list_projects 和 studio_project_open。
 3. Resource Pack、Adventure、Modpack 使用 studio_multi_project_list / studio_multi_project_open。
 4. 用 studio_project_validate / studio_model_inspect 检查项目。
-5. 用 studio_domain_catalog 查看 42 类领域对象。
+5. 用 studio_domain_catalog 查看 42 类领域对象；用 studio_project_ir_inspect 检查统一 Project IR。
 6. 用 studio_template_list 或 studio_ai_template_list 查找模板。
 7. 写操作先预览；明确确认后再调用带 confirm=true 的工具。
 8. 构建前检查生成文件差异，再明确授权 Gradle build。
@@ -77,14 +77,14 @@ Claude Desktop：
 
 ## 多领域对象存储
 
-当前扩展对象保存在活动 V0.1 项目旁的 project.assets.json，包含：
+所有项目类型的领域对象统一保存在 studio.project.json；Studio Kernel ObjectRegistry 对对象身份、属性和关系进行类型化校验。V0.1 旧 project.assets.json 会在首次读取时迁移，并在 snapshots/ 中保留迁移快照。统一 IR 包含：
 - schemaVersion、projectId、projectType、Revision；
 - 42 个对象集合；
 - 稳定 object ID、对象 Revision、来源和时间戳；
 - 显式对象关系和依赖图；
 - 模板实例化来源。
 
-快照会同时复制 V0.1 项目 JSON、Blockbench 模型和 project.assets.json。扩展对象与现有 creature.json 并存；它们尚未全部接入当前 Fabric compiler。
+快照会同时复制 V0.1 项目 JSON、Blockbench 模型和 studio.project.json。creature.json 仍是生物编译器权威输入；领域对象统一进入 Project IR，其中 Item、Block、Recipe、Loot Table、Advancement 已接入基础生成后端。
 
 ## Resource Pack、Adventure 与 Modpack 文件导入/导出
 
@@ -92,7 +92,7 @@ Claude Desktop：
 
 ## Structure Studio 与 Plugin SDK
 
-Structure Studio 提供有界体素编辑、房间节点/连接、结构校验和中性结构导出计划；当前还没有 Minecraft NBT / Data Pack 实际导出后端。
+Structure Studio 提供有界体素编辑、房间节点/连接、结构校验，以及 Minecraft 26.2 gzip Structure NBT + Data Pack ZIP 实际导出。调用 studio_structure_export_datapack 前先检查 studio_structure_export_plan；写入需要 confirm=true。
 
 Plugin SDK 采用数据型 manifest：插件默认禁用，权限必须显式从 allowlist 中授予；禁用会撤销授权；卸载前检查依赖。当前不加载或执行插件代码。
 
@@ -108,7 +108,7 @@ Plugin SDK 采用数据型 manifest：插件默认禁用，权限必须显式从
 
 ## 重要的后端边界
 
-- 42 类项目对象可保存和维护，不代表每一类都已经生成 Fabric 代码。
+- 42 类项目对象统一保存和维护；基础 Item、Block、Recipe、Loot Table、Advancement 生成已接入，其他领域仍以各自后端状态为准。
 - 当前 V0.1 compiler 的实际生成范围仍以 creature 项目为主。
 - 21 个模组模板保留原始 supportLevel；原模板标记 source_generated 不代表已迁入 V0.1 compiler。
 - AI 模板的能力发现不授予权限。
