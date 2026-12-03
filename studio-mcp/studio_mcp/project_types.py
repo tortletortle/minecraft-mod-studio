@@ -342,7 +342,11 @@ class MultiProjectManager:
             "metadata": {
                 "preferredDomains": copy.deepcopy(PROJECT_TYPES[project_type]["preferredDomains"]),
                 "exportTargets": copy.deepcopy(PROJECT_TYPES[project_type]["exportTargets"]),
-                "generationStatus": "not_implemented_until_backend_registered",
+                "backendStatus": {
+                    "resource_pack": "file_import_and_zip_export_available",
+                    "adventure": "vanilla_datapack_file_import_and_zip_export_available_custom_story_runtime_not_implemented",
+                    "modpack": "modrinth_and_curseforge_manifest_packaging_available_with_complete_metadata",
+                }[project_type],
             },
         }
         validation_issues = self._validate_manifest(data, manifest_path)
@@ -436,7 +440,7 @@ class MultiProjectManager:
             "assetCount": sum(len(rows) for rows in data["assets"].values()),
             "relationCount": len(data["relations"]),
             "issues": issues,
-            "generation": "not_implemented_until_domain_backend_registered",
+            "backendStatus": data["metadata"].get("backendStatus", "unknown"),
         }
 
     def snapshot(self, confirm: bool = False) -> dict[str, Any]:
