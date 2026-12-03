@@ -879,7 +879,9 @@ class MultiProjectManager:
                 if file_size > 64 * 1024 * 1024 or total_bytes > 512 * 1024 * 1024:
                     raise ValueError("resource pack exceeds the 512 MiB total input limit")
                 expected_hash = properties.get("sha256")
-                if expected_hash and _sha256(file_path.read_bytes()) != expected_hash:
+                if not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash):
+                    raise ValueError("tracked resource file is missing a valid SHA-256: " + normalized)
+                if _sha256(file_path.read_bytes()) != expected_hash:
                     raise ValueError("tracked resource file hash mismatch: " + normalized)
                 tracked.append((file_path, normalized, file_size))
         exports = path.parent / "exports"
@@ -991,7 +993,9 @@ class MultiProjectManager:
                 if file_size > 64 * 1024 * 1024 or total_bytes > 512 * 1024 * 1024:
                     raise ValueError("datapack exceeds the 512 MiB total input limit")
                 expected_hash = properties.get("sha256")
-                if expected_hash and _sha256(file_path.read_bytes()) != expected_hash:
+                if not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash):
+                    raise ValueError("tracked datapack file is missing a valid SHA-256: " + normalized)
+                if _sha256(file_path.read_bytes()) != expected_hash:
                     raise ValueError("tracked datapack file hash mismatch: " + normalized)
                 tracked.append((file_path, normalized, file_size))
         exports = path.parent / "exports"
@@ -1118,7 +1122,9 @@ class MultiProjectManager:
                 if size > 64 * 1024 * 1024 or total > 512 * 1024 * 1024:
                     raise ValueError("Modpack overrides exceed the 512 MiB input limit")
                 expected_hash = properties.get("sha256")
-                if expected_hash and _sha256(resolved.read_bytes()) != expected_hash:
+                if not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash):
+                    raise ValueError("Modpack override is missing a valid SHA-256: " + normalized)
+                if _sha256(resolved.read_bytes()) != expected_hash:
                     raise ValueError("Modpack override hash mismatch: " + normalized)
                 overrides.append((resolved, normalized))
         return sorted(overrides, key=lambda item: item[1])
