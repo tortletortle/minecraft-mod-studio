@@ -75,7 +75,9 @@ class DomainAssetTests(ExtendedFeatureFixture):
         self.assertEqual("testmod", ir.project_id)
         self.assertEqual("ModProject", ir.project_type.value)
         self.assertEqual(2, len(ir.object_registry.objects))
-        self.assertEqual([], list(ir.object_registry.relations))
+        self.assertEqual(1, len(ir.object_registry.relations))
+        self.assertEqual("brass_key", ir.object_registry.relations[0].source_object_id)
+        self.assertEqual("brass_key", ir.object_registry.relations[0].target_object_id)
 
     def test_template_instantiation_is_confirmation_gated(self) -> None:
         catalog_path = ROOT / "studio-mcp" / "catalog" / "mod-templates-v1.json"
@@ -325,8 +327,10 @@ class StructureStudioTests(ExtendedFeatureFixture):
         self.assertEqual(2, len(graph["rooms"]))
         self.assertEqual(1, len(graph["connections"]))
         plan = self.structures.export_plan("test_dungeon")
-        self.assertEqual("ready_for_adapter", plan["status"])
-        self.assertEqual("not_implemented", plan["minecraftNbtExport"])
+        self.assertEqual("ready_for_native_export", plan["status"])
+        self.assertEqual(4903, plan["dataVersion"])
+        self.assertEqual("available", plan["minecraftNbtExport"])
+        self.assertEqual("available", plan["datapackExport"])
 
 
 class MultiProjectTests(ExtendedFeatureFixture):
