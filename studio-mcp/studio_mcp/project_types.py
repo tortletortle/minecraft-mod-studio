@@ -27,7 +27,7 @@ PROJECT_TYPES: dict[str, dict[str, Any]] = {
         "displayName": "Adventure Project",
         "description": "Quests, NPCs, dialogue, locations, objectives, triggers, rewards and progression.",
         "preferredDomains": ["quests", "objectives", "npcs", "dialogues", "locations", "journal_entries", "triggers", "conditions", "rewards", "narrative_variables", "structures", "guis", "sounds", "particles", "functions", "datapacks"],
-        "exportTargets": ["minecraft_datapack", "minecraft_resource_pack"],
+        "exportTargets": ["minecraft_datapack_zip", "minecraft_resource_pack_zip"],
     },
     "modpack": {
         "displayName": "Modpack Project",
@@ -35,6 +35,17 @@ PROJECT_TYPES: dict[str, dict[str, Any]] = {
         "preferredDomains": ["modpack_entries", "configs", "resource_packs", "datapacks", "functions"],
         "exportTargets": ["modrinth_modpack", "curseforge_modpack"],
     },
+}
+
+
+DATAPACK_FILE_RULES: dict[str, dict[str, Any]] = {
+    "recipes": {"folder": "recipe", "extensions": {".json"}},
+    "loot_tables": {"folder": "loot_table", "extensions": {".json"}},
+    "advancements": {"folder": "advancement", "extensions": {".json"}},
+    "functions": {"folder": "function", "extensions": {".mcfunction"}},
+    "worldgen": {"folder": "worldgen", "extensions": {".json"}},
+    "structures": {"folder": "structure", "extensions": {".nbt"}},
+    "tags": {"folder": "tags", "extensions": {".json"}, "nested": True},
 }
 
 PROJECT_ID = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
