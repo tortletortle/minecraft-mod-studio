@@ -125,6 +125,10 @@ def validate_object_registry(value: Any) -> ObjectRegistry:
             validate_object_relation(relation)
         except ContractValidationError as exc:
             raise ContractValidationError("relations[{}]: {}".format(index, exc)) from exc
+        if relation["sourceObjectId"] not in seen or relation["targetObjectId"] not in seen:
+            raise ContractValidationError(
+                "relations[{}] must reference objects in the same project".format(index)
+            )
 
     return object_registry_from_dict(payload, validate=False)
 
