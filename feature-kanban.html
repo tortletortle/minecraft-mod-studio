@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Minecraft Mod Studio · 功能看板</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel-2: #1c2430;
+    --line: #2a3441;
+    --text: #e6edf3;
+    --muted: #8b98a5;
+    --p0: #ff5470;
+    --p1: #ffa94d;
+    --p2: #4dabf7;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    background: radial-gradient(1200px 600px at 20% -10%, #1b2740 0%, var(--bg) 55%) fixed;
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    padding: 28px 32px 18px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, rgba(22,27,34,.9), rgba(13,17,23,.6));
+    backdrop-filter: blur(8px);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .title-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: .3px; }
+  h1 .accent { color: var(--p1); }
+  .subtitle { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+  .stats { display: flex; gap: 10px; margin-left: auto; flex-wrap: wrap; }
+  .stat {
+    display: flex; flex-direction: column; align-items: center;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 16px; min-width: 70px;
+  }
+  .stat b { font-size: 20px; }
+  .stat span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
+  .stat.p0 b { color: var(--p0); }
+  .stat.p1 b { color: var(--p1); }
+  .stat.p2 b { color: var(--p2); }
+
+  .toolbar {
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+    padding: 14px 32px; border-bottom: 1px solid var(--line);
+    background: rgba(13,17,23,.5); position: sticky; top: 90px; z-index: 15;
+  }
+  .search {
+    flex: 1; min-width: 200px; max-width: 360px;
+    display: flex; align-items: center; gap: 8px;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 9px; padding: 8px 12px;
+  }
+  .search input {
+    background: transparent; border: 0; outline: 0; color: var(--text);
+    font-size: 14px; width: 100%;
+  }
+  .search svg { opacity: .5; flex: none; }
+  select {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 9px; padding: 9px 12px; font-size: 14px; outline: none;
+  }
+  .ghost-btn {
+    background: var(--panel); color: var(--muted); border: 1px solid var(--line);
+    border-radius: 9px; padding: 9px 14px; font-size: 13px; cursor: pointer;
+    transition: .15s;
+  }
+  .ghost-btn:hover { color: var(--text); border-color: #3b4a5c; }
+
+  .board {
+    display: flex; gap: 18px; align-items: flex-start;
+    padding: 24px 32px 60px; overflow-x: auto; min-height: calc(100vh - 210px);
+  }
+  .column {
+    flex: 1 1 0; min-width: 340px; max-width: 520px;
+    background: rgba(22,27,34,.55); border: 1px solid var(--line);
+    border-radius: 14px; display: flex; flex-direction: column;
+    max-height: calc(100vh - 190px);
+  }
+  .col-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 14px 16px; border-bottom: 1px solid var(--line);
+    position: sticky; top: 0;
+  }
+  .col-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .col-head h2 { font-size: 14px; margin: 0; font-weight: 600; letter-spacing: .4px; }
+  .col-count {
+    margin-left: auto; font-size: 12px; color: var(--muted);
+    background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 20px; padding: 2px 10px;
+  }
+  .cards {
+    padding: 12px; display: flex; flex-direction: column; gap: 10px;
+    overflow-y: auto; min-height: 80px; flex: 1;
+  }
+  .column.drag-over { border-color: #3d67ff; box-shadow: 0 0 0 2px rgba(77,171,247,.25) inset; }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-left: 3px solid var(--tag, #555);
+    border-radius: 10px; padding: 12px 13px; cursor: grab;
+    transition: transform .1s, border-color .15s, background .15s;
+  }
+  .card:hover { background: var(--panel-2); border-color: #3b4a5c; }
+  .card.dragging { opacity: .45; }
+  .card:active { cursor: grabbing; }
+  .card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .card-id {
+    font-size: 11px; font-weight: 700; color: var(--muted);
+    background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 1px 7px; letter-spacing: .5px;
+  }
+  .tag {
+    font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 20px;
+    color: #0d1117; white-space: nowrap;
+  }
+  .card h3 { font-size: 14px; margin: 0 0 4px; font-weight: 600; }
+  .card p { font-size: 12.5px; color: var(--muted); margin: 0; line-height: 1.5; }
+  .empty { color: #55606d; font-size: 12.5px; text-align: center; padding: 18px 0; }
+  footer { text-align: center; color: #4a5563; font-size: 12px; padding: 0 0 30px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="title-row">
+    <h1>Minecraft Mod <span class="accent">Studio</span> · 功能看板</h1>
+    <div class="stats">
+      <div class="stat p0"><b id="c-P0">0</b><span>P0 必备</span></div>
+      <div class="stat p1"><b id="c-P1">0</b><span>P1 重要</span></div>
+      <div class="stat p2"><b id="c-P2">0</b><span>P2 进阶</span></div>
+      <div class="stat"><b id="c-total">0</b><span>总计</span></div>
+    </div>
+  </div>
+  <p class="subtitle">依据《deep-research-report》资产类型全景拆解 · 卡片可拖拽调整优先级 · 自动保存到本地</p>
+</header>
+
+<div class="toolbar">
+  <label class="search">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+    <input id="search" type="text" placeholder="搜索功能、编号…" />
+  </label>
+  <select id="moduleFilter"><option value="">全部模块</option></select>
+  <button class="ghost-btn" id="reset">恢复默认</button>
+</div>
+
+<div class="board" id="board"></div>
+
+<footer>数据来源：minecraft-mod-studio / deep-research-report.md 资产分类 · 优先级为建议值，可在看板中拖动调整</footer>
+
+<script>
+const MODULES = {
+  platform:  { name: "平台工程",   color: "#845ef7" },
+  item:      { name: "物品",       color: "#20c997" },
+  block:     { name: "方块",       color: "#f06595" },
+  entity:    { name: "生物",       color: "#ff922b" },
+  plant:     { name: "植物/流体",  color: "#5c7cfa" },
+  mechanic:  { name: "机制/效果",  color: "#e64980" },
+  recipe:    { name: "配方",       color: "#fab005" },
+  quest:     { name: "任务/进度",  color: "#7048e8" },
+  worldgen:  { name: "世界生成",   color: "#1098ad" },
+  gui:       { name: "GUI/容器",   color: "#15aabf" },
+  av:        { name: "视听资源",   color: "#38d9a9" },
+  text:      { name: "文本/本地化", color: "#74c0fc" },
+  data:      { name: "数据/配置",  color: "#f783ac" },
+  validate:  { name: "校验/测试",  color: "#ffd43b" },
+  export:    { name: "导出/构建",  color: "#69db7c" },
+  library:   { name: "资源库/二创", color: "#da77f2" },
+};
+
+const FEATURES = [
+  // 平台与工程层
+  { id:"P-01", title:"新建工程向导", module:"platform", pri:"P0", desc:"选模组类型（轻量/科技/魔法/冒险RPG/整合包）自动决定默认资产模板与目录" },
+  { id:"P-02", title:"模组元数据编辑", module:"platform", pri:"P0", desc:"modid、显示名、版本、加载器(Fabric/Forge/NeoForge)、MC 版本" },
+  { id:"P-03", title:"资源树 / 资产浏览器", module:"platform", pri:"P0", desc:"按 assets 与 data 两棵树组织，路径 ↔ 资源 ID 一一映射" },
+  { id:"P-04", title:"命名规范校验", module:"platform", pri:"P0", desc:"namespace 小写+下划线、资源 ID 小写、文件名=内容 ID" },
+  { id:"P-05", title:"资产 CRUD + 依赖图", module:"platform", pri:"P0", desc:"物品/方块/实体/配方/任务间引用可视化，悬空引用告警" },
+  { id:"P-06", title:"保存 / 加载", module:"platform", pri:"P0", desc:"Export JSON、IndexedDB 持久化、项目副本" },
+  { id:"P-07", title:"版本 / 历史快照", module:"platform", pri:"P1", desc:"每版本保留测试报告与变更记录" },
+  { id:"P-08", title:"模组类型模板库", module:"platform", pri:"P1", desc:"不同类型给出推荐资产组合与优先级" },
+
+  // 物品
+  { id:"I-01", title:"物品基础属性", module:"item", pri:"P0", desc:"id、名称、创造物品组、最大堆叠、稀有度" },
+  { id:"I-02", title:"物品模型类型", module:"item", pri:"P0", desc:"item/generated、handheld、handheld_rod 选择" },
+  { id:"I-03", title:"贴图层 / UV", module:"item", pri:"P0", desc:"多 layer 纹理配置、贴图导入" },
+  { id:"I-04", title:"食物属性", module:"item", pri:"P1", desc:"饥饿值、饱和度、食用效果" },
+  { id:"I-05", title:"工具 / 武器 / 盔甲", module:"item", pri:"P1", desc:"材质等级、耐久、攻击力、护甲值" },
+  { id:"I-06", title:"使用行为 onUse", module:"item", pri:"P1", desc:"右键行为、蓝图/代码片段" },
+  { id:"I-07", title:"语言键自动生成", module:"item", pri:"P0", desc:"物品名自动写入 lang" },
+  { id:"I-08", title:"矩阵批量生成", module:"item", pri:"P1", desc:"前缀×材质×类型矩阵，一次生成 N 个物品记录" },
+  { id:"I-09", title:"物品模板库", module:"item", pri:"P1", desc:"材料/工具/食物等常用骨架一键套用" },
+  { id:"I-10", title:"物品列表管理", module:"item", pri:"P0", desc:"检索/筛选/分组/多选批量操作与重排" },
+
+  // 方块
+  { id:"B-01", title:"方块基础属性", module:"block", pri:"P0", desc:"硬度、抗爆、光照、透明、声音组" },
+  { id:"B-02", title:"BlockState variants", module:"block", pri:"P0", desc:"多方向/激活属性 → 对应模型映射" },
+  { id:"B-03", title:"方块模型", module:"block", pri:"P0", desc:"cube_all、多方向、自定义几何" },
+  { id:"B-04", title:"贴图绑定", module:"block", pri:"P0", desc:"textures/block 贴图关联" },
+  { id:"B-05", title:"掉落表关联", module:"block", pri:"P1", desc:"挖掘/破坏掉落配置" },
+  { id:"B-06", title:"BlockEntity 编辑器", module:"block", pri:"P1", desc:"NBT 结构、容器槽位、能量存储数据读写" },
+  { id:"B-07", title:"交互与 GUI", module:"block", pri:"P2", desc:"onUse 行为、容器界面入口" },
+  { id:"B-08", title:"矿石/世界生成配置", module:"block", pri:"P1", desc:"生成高度、频率、生物群系" },
+
+  // 生物
+  { id:"E-01", title:"骨骼层级 / Rig", module:"entity", pri:"P0", desc:"层级、立方体（现有能力）" },
+  { id:"E-02", title:"UV / 材质", module:"entity", pri:"P0", desc:"贴图映射" },
+  { id:"E-03", title:"关键帧动画", module:"entity", pri:"P0", desc:"动画制作（现有能力）" },
+  { id:"E-04", title:"行为树 / AI", module:"entity", pri:"P1", desc:"目标选择、行为逻辑" },
+  { id:"E-05", title:"动画状态机", module:"entity", pri:"P1", desc:"状态切换、混合" },
+  { id:"E-06", title:"属性值", module:"entity", pri:"P1", desc:"血量、伤害、移速、击退抗性" },
+  { id:"E-07", title:"生成蛋", module:"entity", pri:"P1", desc:"spawn egg 模型 + 贴图" },
+  { id:"E-08", title:"生成规则", module:"entity", pri:"P1", desc:"生物群系、概率、群体数量" },
+  { id:"E-09", title:"实体掉落表", module:"entity", pri:"P1", desc:"loot_tables/entities/*.json" },
+  { id:"E-10", title:"Boss 特殊配置", module:"entity", pri:"P2", desc:"高血量、自定义 AI、阶段" },
+
+  // 植物/流体
+  { id:"PF-01", title:"农作物", module:"plant", pri:"P1", desc:"成长阶段（blockstate）、生长道具" },
+  { id:"PF-02", title:"生长条件", module:"plant", pri:"P1", desc:"最低光照、土壤类型、灌溉" },
+  { id:"PF-03", title:"树木 / 植被", module:"plant", pri:"P2", desc:"生成规则、树叶/原木方块组" },
+  { id:"PF-04", title:"流体", module:"plant", pri:"P2", desc:"still/flowing 状态、粘度、密度、流动贴图与模型" },
+
+  // 机制/效果
+  { id:"M-01", title:"状态效果编辑器", module:"mechanic", pri:"P0", desc:"持续时间、颜色、属性修改、触发条件（报告点名缺口）" },
+  { id:"M-02", title:"能力 / 技能", module:"mechanic", pri:"P2", desc:"冷却、消耗、触发器" },
+  { id:"M-03", title:"能量/魔力系统配置", module:"mechanic", pri:"P2", desc:"数据字段设计、与物品/方块关联" },
+  { id:"M-04", title:"自定义机制", module:"mechanic", pri:"P2", desc:"参数化字段设计 + 测试用例挂钩" },
+
+  // 配方
+  { id:"R-01", title:"工作台合成", module:"recipe", pri:"P0", desc:"shaped / shapeless 网格拖拽编辑" },
+  { id:"R-02", title:"熔炼族", module:"recipe", pri:"P1", desc:"smelting/blasting/smoking/campfire（experience、cookingtime）" },
+  { id:"R-03", title:"锻造", module:"recipe", pri:"P1", desc:"smithing、锻造模板(1.20+)" },
+  { id:"R-04", title:"自定义机器配方", module:"recipe", pri:"P2", desc:"机器类型、加工时间、能量" },
+  { id:"R-05", title:"配方依赖校验", module:"recipe", pri:"P0", desc:"引用的 item/block 必须存在" },
+
+  // 任务/进度
+  { id:"Q-01", title:"进度(Advancement)编辑器", module:"quest", pri:"P0", desc:"display/criteria(trigger+conditions)/requirements(AND·OR)/rewards（报告点名缺口）" },
+  { id:"Q-02", title:"任务书编辑器", module:"quest", pri:"P1", desc:"章节→任务节点→条件(anyOf/allOf)→奖励（FTB Quests/Better Questing）" },
+  { id:"Q-03", title:"触发器/条件选择器", module:"quest", pri:"P1", desc:"数据驱动的 trigger + condition schema" },
+  { id:"Q-04", title:"任务依赖图", module:"quest", pri:"P1", desc:"节点连线、前置条件可视化" },
+
+  // 世界生成
+  { id:"W-01", title:"维度", module:"worldgen", pri:"P1", desc:"dimension type、generator、biome_source" },
+  { id:"W-02", title:"生物群系", module:"worldgen", pri:"P1", desc:"地形/高度/地表块/植被" },
+  { id:"W-03", title:"结构", module:"worldgen", pri:"P2", desc:"NBT 结构引用、placement、合法方块" },
+  { id:"W-04", title:"矿脉 / configured_feature", module:"worldgen", pri:"P2", desc:"生成特征、地牢" },
+  { id:"W-05", title:"生成预览", module:"worldgen", pri:"P2", desc:"地图/结构可视化预览" },
+
+  // GUI/容器
+  { id:"G-01", title:"容器 / Menu", module:"gui", pri:"P0", desc:"槽位定义、物品同步（报告点名缺口）" },
+  { id:"G-02", title:"屏幕布局编辑器", module:"gui", pri:"P1", desc:"控件布局、纹理对齐" },
+  { id:"G-03", title:"GUI 纹理管理", module:"gui", pri:"P1", desc:"textures/gui/ 资源管理" },
+  { id:"G-04", title:"HUD 元素", module:"gui", pri:"P2", desc:"提示、进度条" },
+
+  // 视听资源
+  { id:"AV-01", title:"sounds.json 编辑", module:"av", pri:"P1", desc:"事件、文件、volume、pitch，注册校验" },
+  { id:"AV-02", title:"音效导入 / 预览", module:"av", pri:"P1", desc:"音频文件管理与试听" },
+  { id:"AV-03", title:"粒子定义", module:"av", pri:"P2", desc:"JSON + 贴图数组" },
+  { id:"AV-04", title:"模型动画(.mcmeta)", module:"av", pri:"P2", desc:"方块/实体动画脚本" },
+  { id:"AV-05", title:"图标管理", module:"av", pri:"P1", desc:"textures/gui/ 图标" },
+  { id:"AV-06", title:"像素贴图编辑", module:"av", pri:"P1", desc:"绘制 / 导入 PNG" },
+
+  // 文本/本地化
+  { id:"T-01", title:"lang 键值管理", module:"text", pri:"P0", desc:"zh_cn.json / en_us.json，键值与资产 ID 对应" },
+  { id:"T-02", title:"缺失翻译检测", module:"text", pri:"P0", desc:"键缺失/格式错误（.lang vs .json 版本差异）告警" },
+  { id:"T-03", title:"书籍 / 图鉴 / 教程", module:"text", pri:"P2", desc:"Patchouli 等指南内容编辑" },
+
+  // 数据/配置
+  { id:"D-01", title:"标签(Tags)编辑", module:"data", pri:"P1", desc:"blocks/items/entities/fluids、replace 与 values 集合" },
+  { id:"D-02", title:"战利品表编辑器", module:"data", pri:"P1", desc:"pools、rolls、entries、functions 可视化" },
+  { id:"D-03", title:"配置文件模板", module:"data", pri:"P2", desc:"Forge .toml / Fabric json+yaml(Cloth Config)" },
+  { id:"D-04", title:"数据包生成", module:"data", pri:"P2", desc:"模块化加载的进度/世界生成/命令" },
+  { id:"D-05", title:"脚本 / API", module:"data", pri:"P2", desc:"mcfunctions / KubeJS 等定制" },
+
+  // 校验/测试
+  { id:"V-01", title:"资产完整性校验", module:"validate", pri:"P0", desc:"每个物品/方块都有模型+贴图；lang 覆盖全键；配方/进度可加载" },
+  { id:"V-02", title:"命名规范 Lint", module:"validate", pri:"P0", desc:"对照报告命名规范检查" },
+  { id:"V-03", title:"依赖悬空引用校验", module:"validate", pri:"P0", desc:"配方/任务/结构引用非法 ID 告警" },
+  { id:"V-04", title:"实时预览", module:"validate", pri:"P0", desc:"物品/方块/实体 3D 渲染、GUI 预览" },
+  { id:"V-05", title:"运行时预览", module:"validate", pri:"P1", desc:"Live Game Debugger 游戏内调试" },
+  { id:"V-06", title:"自动测试生成", module:"validate", pri:"P2", desc:"GameTest / 单元测试覆盖关键配方与注册" },
+  { id:"V-07", title:"验收清单", module:"validate", pri:"P1", desc:"基础资产/功能验证/兼容性/文档" },
+
+  // 导出/构建
+  { id:"X-01", title:"加载器导出", module:"export", pri:"P0", desc:"Fabric / Forge / NeoForge" },
+  { id:"X-02", title:"Gradle 工程生成", module:"export", pri:"P0", desc:"完整可编译工程" },
+  { id:"X-03", title:"资源路径映射", module:"export", pri:"P0", desc:"assets(资源包) vs data(数据包) 正确归属" },
+  { id:"X-04", title:"元数据生成", module:"export", pri:"P0", desc:"fabric.mod.json / mods.toml / neoforge.mods.toml" },
+  { id:"X-05", title:"版本适配", module:"export", pri:"P1", desc:"MC 版本差异（1.13+ json lang、1.20+ 锻造模板）" },
+  { id:"X-06", title:"编译构建", module:"export", pri:"P0", desc:"真实 Gradle 构建" },
+  { id:"X-07", title:"JAR 完整性检查", module:"export", pri:"P1", desc:"导出前归档校验" },
+
+  // 资源库/二创
+  { id:"L-01", title:"JAR / ZIP 导入", module:"library", pri:"P1", desc:"静态资源解析" },
+  { id:"L-02", title:"来源与许可证记录", module:"library", pri:"P1", desc:"使用权限登记" },
+  { id:"L-03", title:"资源编辑", module:"library", pri:"P1", desc:"导入素材再编辑" },
+  { id:"L-04", title:"跨模组适配分析", module:"library", pri:"P2", desc:"命名冲突、依赖分析" },
+  { id:"L-05", title:"关联资源迁移", module:"library", pri:"P2", desc:"配方补丁、资产搬迁" },
+];
+
+const COLUMNS = [
+  { id: "P0", label: "P0 · 核心必备", color: "var(--p0)" },
+  { id: "P1", label: "P1 · 重要",     color: "var(--p1)" },
+  { id: "P2", label: "P2 · 增强进阶", color: "var(--p2)" },
+];
+
+const STORAGE_KEY = "mms-feature-kanban-v1";
+let state = FEATURES.map(f => ({ ...f }));
+
+// 恢复本地保存的优先级调整
+(function restore() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    state.forEach(f => { if (saved[f.id]) f.pri = saved[f.id]; });
+  } catch (e) {}
+})();
+
+function persist() {
+  const map = {};
+  state.forEach(f => { map[f.id] = f.pri; });
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(map)); } catch (e) {}
+}
+
+// 模块下拉
+const moduleFilter = document.getElementById("moduleFilter");
+Object.entries(MODULES).forEach(([key, m]) => {
+  const opt = document.createElement("option");
+  opt.value = key; opt.textContent = m.name;
+  moduleFilter.appendChild(opt);
+});
+
+const searchInput = document.getElementById("search");
+
+function matchFilter(f) {
+  const q = searchInput.value.trim().toLowerCase();
+  const mod = moduleFilter.value;
+  if (mod && f.module !== mod) return false;
+  if (q) {
+    const hay = (f.id + " " + f.title + " " + f.desc + " " + MODULES[f.module].name).toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  return true;
+}
+
+function render() {
+  const counts = { P0: 0, P1: 0, P2: 0 };
+  state.forEach(f => counts[f.pri]++);
+  document.getElementById("c-P0").textContent = counts.P0;
+  document.getElementById("c-P1").textContent = counts.P1;
+  document.getElementById("c-P2").textContent = counts.P2;
+  document.getElementById("c-total").textContent = state.length;
+
+  const board = document.getElementById("board");
+  board.innerHTML = "";
+
+  COLUMNS.forEach(col => {
+    const column = document.createElement("div");
+    column.className = "column";
+    column.dataset.pri = col.id;
+
+    const head = document.createElement("div");
+    head.className = "col-head";
+    head.innerHTML = `
+      <span class="col-dot" style="background:${col.color}"></span>
+      <h2>${col.label}</h2>
+      <span class="col-count">${counts[col.id]}</span>`;
+    column.appendChild(head);
+
+    const cardsWrap = document.createElement("div");
+    cardsWrap.className = "cards";
+
+    const items = state.filter(f => f.pri === col.id && matchFilter(f));
+    if (items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "无匹配卡片";
+      cardsWrap.appendChild(empty);
+    }
+    items.forEach(f => cardsWrap.appendChild(makeCard(f)));
+
+    // 拖放
+    column.addEventListener("dragover", e => { e.preventDefault(); column.classList.add("drag-over"); });
+    column.addEventListener("dragleave", () => column.classList.remove("drag-over"));
+    column.addEventListener("drop", e => {
+      e.preventDefault();
+      column.classList.remove("drag-over");
+      const id = e.dataTransfer.getData("text/plain");
+      const f = state.find(x => x.id === id);
+      if (f && f.pri !== col.id) { f.pri = col.id; persist(); render(); }
+    });
+
+    column.appendChild(cardsWrap);
+    board.appendChild(column);
+  });
+}
+
+function makeCard(f) {
+  const mod = MODULES[f.module];
+  const card = document.createElement("div");
+  card.className = "card";
+  card.style.setProperty("--tag", mod.color);
+  card.draggable = true;
+  card.innerHTML = `
+    <div class="card-top">
+      <span class="card-id">${f.id}</span>
+      <span class="tag" style="background:${mod.color}">${mod.name}</span>
+    </div>
+    <h3>${f.title}</h3>
+    <p>${f.desc}</p>`;
+  card.addEventListener("dragstart", e => {
+    e.dataTransfer.setData("text/plain", f.id);
+    card.classList.add("dragging");
+  });
+  card.addEventListener("dragend", () => card.classList.remove("dragging"));
+  return card;
+}
+
+searchInput.addEventListener("input", render);
+moduleFilter.addEventListener("change", render);
+document.getElementById("reset").addEventListener("click", () => {
+  state = FEATURES.map(f => ({ ...f }));
+  try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+  render();
+});
+
+render();
+</script>
+</body>
+</html>
