@@ -18,10 +18,13 @@ BEGIN = "# BEGIN generated Minecraft Mod Studio MCP configuration"
 END = "# END generated Minecraft Mod Studio MCP configuration"
 
 
-def _entry(python_executable: str) -> dict:
+def _entry(python_executable: str, connection_file: Path | None = None) -> dict:
+    args = ["-B", str(SERVER), "--workspace-root", str(ROOT)]
+    if connection_file is not None:
+        args.extend(["--connection-file", str(connection_file.expanduser().resolve())])
     return {
         "command": str(Path(python_executable).expanduser().resolve()),
-        "args": ["-B", str(SERVER), "--workspace-root", str(ROOT)],
+        "args": args,
         "env": {"PYTHONUTF8": "1"},
     }
 
@@ -44,7 +47,7 @@ def _atomic_text(path: Path, content: str) -> None:
             pass
 
 
-def _json_config(path: Path, python_executable: str) -> None:
+def _json_config(path: Path, python_executable: str, connection_file: Path | None = None) -> None:
     config = {}
     if path.exists():
         config = json.loads(path.read_text(encoding="utf-8"))
@@ -53,7 +56,7 @@ def _json_config(path: Path, python_executable: str) -> None:
     servers = config.setdefault("mcpServers", {})
     if not isinstance(servers, dict):
         raise ValueError("existing mcpServers value must be a JSON object")
-    servers[SERVER_NAME] = _entry(python_executable)
+    servers[SERVER_NAME] = _entry(python_executable, connection_file)
     _atomic_text(path, json.dumps(config, ensure_ascii=False, indent=2) + "\n")
 
 
@@ -62,7 +65,7 @@ def _toml_string(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def _codex_config(path: Path, python_executable: str) -> None:
+def _codex_config(path: Path, python_executable: str, connection_file: Path | None = None) -> None:
     block = "\n".join([
         BEGIN,
         "[mcp_servers.minecraft_mod_studio]",
@@ -72,6 +75,7 @@ def _codex_config(path: Path, python_executable: str) -> None:
         "  " + _toml_string(str(SERVER)) + ",",
         '  "--workspace-root",',
         "  " + _toml_string(str(ROOT)) + ",",
+        *(['  "--connection-file",', "  " + _toml_string(str(connection_file.expanduser().resolve())) + ","] if connection_file is not None else []),
         "]",
         "cwd = " + _toml_string(str(ROOT)),
         "startup_timeout_sec = 20",
@@ -109,19 +113,20 @@ def main() -> int:
     parser.add_argument("--client", choices=("cursor", "codex", "claude"), default="cursor")
     parser.add_argument("--python-executable", default=sys.executable)
     parser.add_argument("--config-path", type=Path, default=None)
+    parser.add_argument("--connection-file", type=Path, default=None, help="Optional Fabric Companion connection.json for Live Debugger and AI God Mode tools.")
     args = parser.parse_args()
 
     if not SERVER.is_file():
         parser.error("MCP server entry point is missing: {}".format(SERVER))
     if args.client == "cursor":
         path = args.config_path or ROOT / ".cursor" / "mcp.json"
-        _json_config(path, args.python_executable)
+        _json_config(path, args.python_executable, args.connection_file)
     elif args.client == "claude":
         path = args.config_path or _default_claude_path()
         _json_config(path, args.python_executable)
     else:
         path = args.config_path or ROOT / ".codex" / "config.toml"
-        _codex_config(path, args.python_executable)
+        _codex_config(path, args.python_executable, args.connection_file)
 
     print("Wrote {} MCP configuration: {}".format(args.client, path.resolve()))
     print("Server: {}".format(SERVER))
