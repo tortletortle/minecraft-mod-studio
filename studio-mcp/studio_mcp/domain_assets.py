@@ -13,28 +13,15 @@ from pathlib import Path
 from typing import Any
 
 
-DOMAIN_KINDS = (
-    "items", "blocks", "entities", "mobs", "recipes", "textures", "models", "animations",
-    "sounds", "particles", "tags", "loot_tables", "advancements", "effects",
-    "mechanics", "behaviors", "state_machines", "guis", "worldgen", "structures",
-    "quests", "objectives", "npcs", "dialogues", "locations", "journal_entries",
-    "triggers", "conditions", "rewards", "narrative_variables", "configs",
-    "functions", "datapacks", "resource_packs", "modpack_entries",
-    "languages", "fonts", "shaders", "atlases", "item_models", "block_states", "sound_definitions",
+from .project_ir import (
+    DOMAIN_KINDS,
+    IDENTIFIER,
+    MAX_ASSETS,
+    MAX_DOCUMENT_BYTES,
+    MAX_RELATIONS,
+    RELATION_TYPES,
+    ProjectIRStore,
 )
-
-RELATION_TYPES = {
-    "references", "depends_on", "derived_from", "overrides", "implements",
-    "drop_item", "recipe_input", "recipe_output", "quest_target", "quest_reward",
-    "quest_objective", "npc_dialogue", "located_at", "uses_model", "uses_texture",
-    "uses_animation", "uses_sound", "uses_behavior", "uses_mechanic", "contains",
-    "item_effect_link", "item_recipe", "item_gui_link",
-}
-
-IDENTIFIER = re.compile(r"^[a-z][a-z0-9_.-]{1,95}$")
-MAX_ASSETS = 10000
-MAX_RELATIONS = 50000
-MAX_DOCUMENT_BYTES = 16 * 1024 * 1024
 
 
 def _utc() -> str:
@@ -73,83 +60,46 @@ class DomainAssetStore:
         return path
 
     def _store_path(self) -> Path:
-        return self._project_path().parent / "project.assets.json"
+        return self._project_path().parent / "studio.project.json"
 
     def _empty(self) -> dict[str, Any]:
         path = self._project_path()
         project = self.workspace._read_project(path)
-        return {
-            "schemaVersion": "1.0.0",
-            "projectId": project["project"]["modId"],
-            "projectType": "mod",
-            "sourceProject": self.workspace.relative_path(path),
-            "revision": 0,
-            "createdAt": _utc(),
-            "updatedAt": _utc(),
-            "assets": {kind: [] for kind in DOMAIN_KINDS},
-            "relations": [],
-            "metadata": {
-                "description": "Extended Studio domain objects. Runtime generation is tracked separately per backend.",
-                "minecraftVersion": project["target"]["minecraftVersion"],
-                "loader": project["target"]["loader"],
-            },
-        }
+        return ProjectIRStore.empty_mod_manifest(
+            project,
+            self.workspace.relative_path(path),
+        )
 
     def _load(self) -> dict[str, Any]:
-        path = self._store_path()
-        if not path.exists():
-            return self._empty()
-        raw = path.read_bytes()
-        if len(raw) > MAX_DOCUMENT_BYTES:
-            raise ValueError("project.assets.json exceeds the 16 MiB safety limit")
-        try:
-            data = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ValueError("project.assets.json is not valid UTF-8 JSON") from exc
-        if data.get("schemaVersion") != "1.0.0":
-            raise ValueError("unsupported project.assets.json schemaVersion")
-        if not isinstance(data.get("assets"), dict) or not isinstance(data.get("relations"), list):
-            raise ValueError("project.assets.json has an invalid root structure")
-        for kind in DOMAIN_KINDS:
-            data["assets"].setdefault(kind, [])
+        project_path = self._project_path()
+        manifest_path = self._store_path()
+        if manifest_path.exists():
+            data = ProjectIRStore.load_manifest(manifest_path, self.workspace.root)
+        else:
+            legacy_path = project_path.parent / "project.assets.json"
+            if legacy_path.exists():
+                project = self.workspace._read_project(project_path)
+                data = ProjectIRStore.migrate_legacy_v01(
+                    legacy_path,
+                    manifest_path,
+                    project,
+                    self.workspace.relative_path(project_path),
+                    self.workspace.root,
+                )
+            else:
+                data = self._empty()
+        project = self.workspace._read_project(project_path)
+        if data.get("projectType") != "mod" or data.get("projectId") != project["project"]["modId"]:
+            raise ValueError("active V0.1 project does not match its unified Project IR")
         self._validate_store(data)
         return data
 
     def _validate_store(self, data: dict[str, Any]) -> None:
-        ids: set[str] = set()
-        count = 0
-        for kind, objects in data["assets"].items():
-            if kind not in DOMAIN_KINDS:
-                raise ValueError("unknown domain collection: " + str(kind))
-            if not isinstance(objects, list):
-                raise ValueError("asset collection must be an array: " + kind)
-            for obj in objects:
-                count += 1
-                if count > MAX_ASSETS:
-                    raise ValueError("project exceeds maximum asset count")
-                if not isinstance(obj, dict):
-                    raise ValueError("asset must be an object")
-                object_id = obj.get("id")
-                if not isinstance(object_id, str) or not IDENTIFIER.fullmatch(object_id):
-                    raise ValueError("asset id must match " + IDENTIFIER.pattern)
-                if object_id in ids:
-                    raise ValueError("duplicate project object id: " + object_id)
-                ids.add(object_id)
-                if obj.get("kind") != kind:
-                    raise ValueError("asset kind does not match its collection: " + object_id)
-                if not isinstance(obj.get("properties", {}), dict):
-                    raise ValueError("asset properties must be an object: " + object_id)
-                if not isinstance(obj.get("revision", 1), int) or obj.get("revision", 1) < 1:
-                    raise ValueError("asset revision must be a positive integer")
-        if len(data["relations"]) > MAX_RELATIONS:
-            raise ValueError("project exceeds maximum relation count")
+        issues = ProjectIRStore.validate_manifest(data)
+        errors = [item for item in issues if item["severity"] == "error"]
+        if errors:
+            raise ValueError("Project IR validation failed: " + json.dumps(errors[:8], ensure_ascii=False))
         for relation in data["relations"]:
-            if not isinstance(relation, dict):
-                raise ValueError("relation must be an object")
-            if relation.get("type") not in RELATION_TYPES:
-                raise ValueError("unsupported relation type: " + str(relation.get("type")))
-            if relation.get("from") not in ids or relation.get("to") not in ids:
-                raise ValueError("relation references a missing object")
             if relation["from"] == relation["to"] and relation["type"] in {"depends_on", "contains"}:
                 raise ValueError("self-referential dependency/containment is not allowed")
 
@@ -157,23 +107,7 @@ class DomainAssetStore:
         self._validate_store(data)
         data["revision"] = int(data.get("revision", 0)) + 1
         data["updatedAt"] = _utc()
-        raw = _canonical(data)
-        if len(raw) > MAX_DOCUMENT_BYTES:
-            raise ValueError("project.assets.json would exceed the 16 MiB safety limit")
-        target = self._store_path()
-        target.parent.mkdir(parents=True, exist_ok=True)
-        fd, temporary = tempfile.mkstemp(prefix=".mms-assets-", suffix=".tmp", dir=target.parent)
-        try:
-            with os.fdopen(fd, "wb") as stream:
-                stream.write(raw)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, target)
-        finally:
-            try:
-                os.unlink(temporary)
-            except FileNotFoundError:
-                pass
+        ProjectIRStore.write_manifest(self._store_path(), data, self.workspace.root)
 
     def catalog(self) -> dict[str, Any]:
         return {
