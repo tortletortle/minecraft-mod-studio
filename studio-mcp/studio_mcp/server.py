@@ -23,12 +23,14 @@ from .project_types import MultiProjectManager
 
 
 SERVER_INSTRUCTIONS = (
-    "Minecraft Mod Studio MCP operates the maintained V0.1 creature pipeline plus the versioned multi-domain project asset registry. "
-    "Call studio_capabilities first. Project paths are restricted to the configured workspace. "
-    "Project edits require preview then apply with confirm=true; file generation, model import, "
-    "snapshots and Gradle builds also require confirm=true. Gradle executes the generated build "
-    "script, so build only after explicit user authorization. Never claim a change succeeded "
-    "unless the tool result confirms it. Legacy V2.5 HTML is read-only reference material."
+    "Minecraft Mod Studio MCP provides the V0.1 Fabric creature pipeline, independent Resource Pack/Adventure/Modpack project lifecycles, "
+    "a versioned 42-domain project registry, bilingual resource and AI workflow templates, Structure Studio, and a data-only Plugin SDK. "
+    "Call studio_capabilities first and distinguish editable project data from implemented generation backends. "
+    "Project paths are restricted to the configured workspace. Mutations, imports, exports, snapshots and builds require explicit confirm=true. "
+    "ProjectPatch edits require preview, approval, SHA/revision checks and read-back. Gradle executes generated build scripts, so build only after explicit user authorization. "
+    "Live Game Debugger and AI God Mode require a compatible authenticated Fabric Companion connection and matching advertised capabilities. "
+    "There is no generic command execution tool; plugin code is not loaded or executed. "
+    "Never claim a change succeeded unless the tool result confirms it. Legacy V2.5 HTML is read-only reference material."
 )
 
 
