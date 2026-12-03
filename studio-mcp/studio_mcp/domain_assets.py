@@ -27,6 +27,7 @@ RELATION_TYPES = {
     "drop_item", "recipe_input", "recipe_output", "quest_target", "quest_reward",
     "quest_objective", "npc_dialogue", "located_at", "uses_model", "uses_texture",
     "uses_animation", "uses_sound", "uses_behavior", "uses_mechanic", "contains",
+    "item_effect_link", "item_recipe", "item_gui_link",
 }
 
 IDENTIFIER = re.compile(r"^[a-z][a-z0-9_.-]{1,95}$")
