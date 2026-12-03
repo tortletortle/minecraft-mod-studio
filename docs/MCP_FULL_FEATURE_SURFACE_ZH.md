@@ -1,0 +1,110 @@
+# Minecraft Mod Studio 全功能面能力接入清单
+
+> 开发基线：feature/studio-mcp-v0.2
+> 产品主线：V0.1 / Java / Fabric / Minecraft 26.2
+> 本文区分“可编辑项目数据”“实际后端生成”“运行时能力”，不把工具注册等同于产品验收。
+
+## 1. 当前实现的功能面
+
+| 功能面 | 当前代码入口 | 当前覆盖 |
+|---|---|---|
+| 项目与内核 | studio-mcp/studio_mcp/workspace.py、studio-kernel/ | V0.1 项目创建/打开/关闭/校验/快照；ProjectPatch 预览、审批、应用、读回 |
+| 多领域对象 | studio_mcp/domain_assets.py | 35 类对象集合、稳定 ID、对象 Revision、关系、依赖图、持久化 |
+| 模组资源模板 | catalog/mod-templates-v1.json | 从历史 PR #24 接入 21 个双语模板 |
+| AI 工作流模板 | catalog/ai-templates-v1.json、studio_mcp/ai_templates.py | 从历史 PR #21 接入 7 个工作流模板、双语路由、类型化输入绑定、能力检查 |
+| Blockbench | V0.1 Blockbench adapter | 模型检查、受支持 .bbmodel 导入/绑定、往返 |
+| 构建 | V0.1 compiler/generator | 生物项目确定性编译、Fabric 工程生成、文件差异、受保护 Gradle build |
+| 资源分析 | V0.1 archive reader | .bbmodel、ZIP/JAR 安全只读分析，不解压、不执行 |
+| Live Game Debugger | studio_mcp/runtime_tools.py | 11 个类型化运行时工具；通过本地 connection.json 连接 Fabric Companion |
+| AI God Mode | studio_mcp/god_mode_tools.py | 5 个只读命令检索/规划工具；Brigadier 检查、语法验证、风险预览；不执行命令 |
+| 配置 | studio-mcp/configure.py | Cursor、Codex、Claude Desktop；可选 Fabric Companion 连接文件 |
+
+## 2. 35 类项目对象
+
+items, blocks, entities, mobs, recipes, textures, models, animations, sounds, particles,
+tags, loot_tables, advancements, effects, mechanics, behaviors, state_machines, guis,
+worldgen, structures, quests, objectives, npcs, dialogues, locations, journal_entries,
+triggers, conditions, rewards, narrative_variables, configs, functions, datapacks,
+resource_packs, modpack_entries
+
+这些对象通过 project.assets.json 作为 V0.1 项目的版本化扩展数据保存，支持通用 CRUD、显式关系、模板实例化和 Revision 检查。V0.1 creature.json 仍是当前 Fabric 生物编译器的权威输入；扩展对象目前不会被自动转成 Java/资源文件。
+
+## 3. 模板层
+
+### 模组资源模板（21）
+
+从 PR #24 的原始目录接入，保留 supportLevel：
+- source_generated：原始模板声明可由旧模板源生成器导出；迁入新架构不代表已接入当前 V0.1 compiler。
+- design_only：只创建设计数据，不声称运行时代码完整。
+
+### AI 工作流模板（7）
+
+从 PR #21 接入：
+1. 陌生模组理解
+2. 自然语言指令检索
+3. 模组修改方案规划
+4. 世界建造规划
+5. 实体调参与验证
+6. 故障诊断
+7. 多步骤任务编排
+
+AI 模板与资源模板是两个独立目录：前者规定任务工作流、能力要求和结果契约；后者创建项目资源对象。
+
+## 4. Live Game Debugger 工具
+
+当前 MCP 暴露 11 个类型化工具：
+
+- mms_game_status
+- mms_list_nearby_entities
+- mms_inspect_entity
+- mms_inspect_block
+- mms_read_entity_attributes
+- mms_move_player
+- mms_look_player
+- mms_stop_player
+- mms_set_entity_attribute
+- mms_reset_entity_attributes
+- mms_trigger_animation
+
+写操作有确认门；移动限制 1–40 tick；属性仅允许 max_health、attack_damage、movement_speed 且各有范围限制。连接文件不存在时返回 runtime_unavailable。必须由兼容的 Fabric Companion 提供对应能力；仅注册工具不代表游戏内验收通过。
+
+## 5. AI God Mode 工具
+
+- mms_search_commands：对实时命令目录进行可解释的中英文检索。
+- mms_plan_command_task：检索候选并检查 Brigadier 用法。
+- mms_inspect_command：读取命令语法树信息。
+- mms_validate_command：只解析语法，不执行。
+- mms_plan_command_batch：1–8 条命令的语法检查和保守风险分类。
+
+没有通用命令执行工具。未知命令默认拒绝；模组 manifest 仅作为不可信描述数据；检索分数不是概率；语法检查不是副作用证明；计划不模拟世界状态。
+
+## 6. 后端能力边界
+
+| 领域 | 项目数据 | 当前 V0.1 Fabric 生成器 |
+|---|---|---|
+| Creature | 可用 | 有生成实现 |
+| Blockbench model | 可用 | 生物模型支持范围内可生成 |
+| Items / Blocks | 可编辑 | 未接入独立注册生成 |
+| Recipes / Loot / Tags / Advancements | 可编辑 | 未接入 |
+| Effects / Mechanics / Behavior | 可编辑；部分纯逻辑模块已迁入 | 运行时接线不完整 |
+| Animation | 源数据可保留 | GeckoLib 动画编译未接入 |
+| Worldgen / Structures | 可编辑 | 未接入 |
+| Quests / NPC / Dialogue / GUI | 可编辑 | 未接入 |
+| Sounds / Particles / Configs | 可编辑 | 未接入 |
+| Resource Pack / Modpack | 对象类别已定义 | 独立项目创建/打包流水线未接入 |
+
+“可编辑”表示可在项目扩展数据中保存、查询和维护；不表示能生成目标格式或在游戏中运行。
+
+## 7. 当前待接入的主要工程模块
+
+1. 将 35 类对象逐步纳入统一 Project IR / Studio Kernel 对象注册表，而不长期依赖 sidecar。
+2. 建立每个领域的 JSON Schema、引用校验、字段范围和迁移规则。
+3. 为 Item、Block、Recipe、Effect、GUI、Worldgen、Quest 等增加独立 Fabric/Data Pack 后端。
+4. 将 Live Game Debugger / God Mode 的 Fabric Companion 运行时代码接入维护主线，并对齐桥接协议版本。
+5. 接入 AI Project Operator 的资源兼容性分析、迁移预览与事务化应用。
+6. 接入 Structure Studio、插件 SDK、资源库、UI Workbench 和发布工作流。
+7. 为 ResourceProject、AdventureProject、ModpackProject 建立真正的项目创建、打开、保存和导出生命周期。
+
+## 8. 开发与验证约定
+
+用户负责在本地环境进行最终集成测试。本阶段先完成接口、数据模型、模块和配置，不因尚未具备完整测试环境而删减功能域。代码中必须保留明确状态：available、runtime_unavailable、unsupported、not_implemented、not_tested 等；禁止把未接入后端的对象描述成已生成或已运行。
