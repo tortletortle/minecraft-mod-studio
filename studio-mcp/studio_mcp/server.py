@@ -517,6 +517,59 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
             "permissions_granted": [],
         }
 
+
+    # AI Project Operator read/plan tools and reference migration.
+    @register("project_operator", read_only)
+    def studio_project_search(
+        query: Annotated[str, Field(min_length=1, max_length=240)],
+        limit: Annotated[int, Field(ge=1, le=100)] = 20,
+    ) -> dict[str, Any]:
+        """Search the active project metadata and all indexed domain assets."""
+        info = workspace.project_info()
+        assets = domain_store.list_assets(query=query, limit=limit)
+        project_text = str(info.get("project", {})).casefold()
+        return {
+            "status": "ok",
+            "projectMatch": query.casefold() in project_text,
+            "project": info,
+            "assetMatches": assets["assets"],
+            "assetMatchCount": assets["total"],
+        }
+
+    @register("project_operator", read_only)
+    def studio_resource_search(
+        query: str = "",
+        kind: str = "",
+        limit: Annotated[int, Field(ge=1, le=1000)] = 200,
+    ) -> dict[str, Any]:
+        """Search project resources and typed domain objects without reading arbitrary files."""
+        return domain_store.list_assets(kind=kind, query=query, limit=limit)
+
+    @register("project_operator", read_only)
+    def studio_compatibility_analyze(
+        target_minecraft_version: str = "",
+        target_loader: str = "",
+    ) -> dict[str, Any]:
+        """Analyze declared target compatibility and report which project domains lack runtime backends."""
+        return domain_store.compatibility_report(target_minecraft_version, target_loader)
+
+    @register("project_operator", read_only)
+    def studio_resource_migration_preview(
+        old_object_id: str,
+        new_object_id: str,
+    ) -> dict[str, Any]:
+        """Preview explicit relation rewrites from one project resource ID to another."""
+        return domain_store.migration_preview(old_object_id, new_object_id)
+
+    @register("project_operator", build_action)
+    def studio_resource_migration_apply(
+        old_object_id: str,
+        new_object_id: str,
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Apply a previously reviewable reference migration; requires confirm=true."""
+        return domain_store.migration_apply(old_object_id, new_object_id, confirm)
+
     return server
 
 
