@@ -2,7 +2,7 @@
 
 > 开发基线：feature/studio-mcp-v0.2
 > 产品主线：V0.1 / Java / Fabric / Minecraft 26.2
-> 本文区分“可编辑项目数据”“实际后端生成”“运行时能力”，不把工具注册等同于产品验收。当前 MCP 注册 107 个工具接口（91 个主服务器工具、11 个 Live Debugger、5 个 God Mode）。
+> 本文区分“可编辑项目数据”“实际后端生成”“运行时能力”，不把工具注册等同于产品验收。当前 MCP 注册 108 个工具接口（92 个主服务器工具、11 个 Live Debugger、5 个 God Mode）。
 
 ## 1. 当前实现的功能面
 
@@ -121,16 +121,22 @@ AI 模板与资源模板是两个独立目录：前者规定任务工作流、�
 6. 接入 Structure Studio、插件 SDK、资源库、UI Workbench 和发布工作流。
 7. 为 ResourceProject、AdventureProject、ModpackProject 建立真正的项目创建、打开、保存和导出生命周期。
 
-## 9. Modpack 导入与打包
+## 9. Minecraft Pack Format 解析
+
+studio_multi_project_pack_format_lookup 从版本注册表返回准确的 Java Resource/Data Pack 格式。当前登记 Minecraft 26.2：Resource Pack [88, 0]，Data Pack [107, 1]。导出默认使用 auto 精确匹配；未知版本不会猜测，必须从目标客户端 version.json 读取 resource_pack_version/resource_pack_version_minor 与 data_pack_version/data_pack_version_minor，或显式提供现代 min_format/max_format / 旧版 pack_format。
+
+参考：Minecraft Wiki 的 [Pack version](https://minecraft.wiki/w/Pack_version) 与 [pack.mcmeta](https://minecraft.wiki/w/Pack.mcmeta)。
+
+## 10. Modpack 导入与打包
 
 Modpack 项目要求明确的 Minecraft 版本、加载器和加载器版本。Modrinth 条目包含实例内路径、SHA-1、SHA-512、HTTPS 下载地址、文件大小及可选客户端/服务端环境约束；下载地址只允许 Modrinth、GitHub、raw.githubusercontent.com 和 GitLab 的 HTTPS 主机。CurseForge 条目使用 project ID、file ID 和 required 标志。打包器只生成 manifest/index 和已跟踪 override 文件，不下载或重新分发第三方 Mod JAR。Modrinth 支持 overrides、client-overrides、server-overrides；CurseForge 仅接受 overrides。
 
-## 10. Structure Studio 与 Plugin SDK
+## 11. Structure Studio 与 Plugin SDK
 
 Structure Studio 当前支持最多 128×128×128 尺寸边界、256 项方块调色板、65,536 个体素、房间节点和连接关系；支持对象级 Revision 检查、结构校验和中性格式导出计划。Minecraft NBT / Data Pack 实际导出尚未接入。
 
 Plugin SDK 当前是数据型扩展协议：插件 manifest 声明领域、能力、依赖和权限；安装后默认禁用；只有 allowlist 中的权限可被显式授予；禁用会清空授权；卸载前检查依赖。插件代码加载与执行明确关闭。
 
-## 11. 开发与验证约定
+## 12. 开发与验证约定
 
 用户负责在本地环境进行最终集成测试。本阶段先完成接口、数据模型、模块和配置，不因尚未具备完整测试环境而删减功能域。代码中必须保留明确状态：available、runtime_unavailable、unsupported、not_implemented、not_tested 等；禁止把未接入后端的对象描述成已生成或已运行。
