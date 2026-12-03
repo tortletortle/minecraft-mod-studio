@@ -700,6 +700,8 @@ class MultiProjectManager:
                 raise ValueError("functions override files must use .mcfunction")
             if asset_kind in {"resource_packs", "datapacks"} and suffix not in {".zip", ".mrpack"}:
                 raise ValueError("{} override files must use .zip or .mrpack".format(asset_kind))
+            if suffix == ".jar" or "/mods/" in "/" + relative:
+                raise ValueError("mod JARs must be represented as provider entries, not bundled through the override importer")
         else:
             minimum_parts = 5 if file_rules[asset_kind].get("nested") else 4
             if len(parts) < minimum_parts or parts[0] != expected_root:
@@ -986,7 +988,12 @@ class MultiProjectManager:
             return {"status": "approval_required", "objectId": object_id, "provider": provider}
         if provider not in {"modrinth", "curseforge", "both"}:
             raise ValueError("provider must be modrinth, curseforge or both")
+        _active_path, active_data = self._load_active()
+        if active_data["projectType"] != "modpack":
+            raise ValueError("modpack entries can only be added to a modpack project")
         path_value = _safe_instance_path(path) if provider in {"modrinth", "both"} else ""
+        if path_value.startswith(("overrides/", "client-overrides/", "server-overrides/")):
+            raise ValueError("Modrinth download paths must not use override directory prefixes")
         properties: dict[str, Any] = {"providers": ["modrinth", "curseforge"] if provider == "both" else [provider]}
         if provider in {"modrinth", "both"}:
             if not re.fullmatch(r"[0-9a-fA-F]{40}", sha1):
@@ -1078,6 +1085,8 @@ class MultiProjectManager:
             if "modrinth" not in providers:
                 continue
             entry_path = _safe_instance_path(props.get("path", ""))
+            if entry_path.startswith(("overrides/", "client-overrides/", "server-overrides/")):
+                raise ValueError("Modrinth downloaded file path must not use override directory prefixes")
             if entry_path in seen_paths:
                 raise ValueError("duplicate Modrinth instance path: " + entry_path)
             seen_paths.add(entry_path)
@@ -1175,7 +1184,7 @@ class MultiProjectManager:
             files.append({"projectID": project_id, "fileID": file_id, "required": props.get("required", True) is True})
         if not files and not self._modpack_overrides(path, data):
             raise ValueError("CurseForge export requires at least one mod entry or override file")
-        loader_prefix = {"fabric": "fabric-loader", "forge": "forge", "neoforge": "neoforge", "quilt": "quilt-loader"}.get(loader)
+        loader_prefix = {"fabric": "fabric-loader", "forge": "forge", "neoforge": "neoforge"}.get(loader)
         if loader_prefix is None:
             raise ValueError("unsupported CurseForge loader: " + loader)
         manifest = {
