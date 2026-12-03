@@ -12,6 +12,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from .domain_assets import DOMAIN_KINDS, RELATION_TYPES, IDENTIFIER, _slug, _utc, _canonical
 
@@ -58,6 +59,11 @@ DATAPACK_FILE_RULES: dict[str, dict[str, Any]] = {
     "structures": {"folder": "structure", "extensions": {".nbt"}},
     "tags": {"folder": "tags", "extensions": {".json"}, "nested": True},
 }
+
+
+MODPACK_OVERRIDE_KINDS = {"configs", "resource_packs", "datapacks", "functions"}
+MODRINTH_DOWNLOAD_HOSTS = {"cdn.modrinth.com", "github.com", "raw.githubusercontent.com", "gitlab.com"}
+MODRINTH_ENV_VALUES = {"required", "optional", "unsupported"}
 
 PROJECT_ID = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
 MAX_PROJECT_BYTES = 32 * 1024 * 1024
@@ -167,6 +173,8 @@ class MultiProjectManager:
             issues.append({"severity": "error", "code": "PROJECT_TARGET_INVALID", "message": "target.minecraftVersion is required"})
         if isinstance(target, dict) and target.get("loader", "vanilla") not in {"vanilla", "fabric", "forge", "neoforge", "quilt"}:
             issues.append({"severity": "error", "code": "PROJECT_LOADER_INVALID", "message": "target.loader is unsupported"})
+        if isinstance(target, dict) and data.get("projectType") == "modpack" and target.get("loader", "vanilla") != "vanilla" and not target.get("loaderVersion"):
+            issues.append({"severity": "error", "code": "LOADER_VERSION_REQUIRED", "message": "Modpack projects require target.loaderVersion when a mod loader is selected"})
         assets = data.get("assets")
         relations = data.get("relations")
         if not isinstance(assets, dict) or not isinstance(relations, list):
@@ -254,6 +262,7 @@ class MultiProjectManager:
         name: str,
         minecraft_version: str,
         loader: str = "vanilla",
+        loader_version: str = "",
         description: str = "",
         project_dir: str = "",
         confirm: bool = False,
@@ -289,7 +298,7 @@ class MultiProjectManager:
             "projectType": project_type,
             "name": name.strip(),
             "description": description.strip()[:2000],
-            "target": {"minecraftVersion": minecraft_version, "loader": loader},
+            "target": {"minecraftVersion": minecraft_version, "loader": loader, "loaderVersion": loader_version or None},
             "revision": 1,
             "createdAt": now,
             "updatedAt": now,
@@ -637,8 +646,13 @@ class MultiProjectManager:
         elif project_type == "adventure":
             file_rules = DATAPACK_FILE_RULES
             expected_root = "data"
+        elif project_type == "modpack":
+            if asset_kind not in MODPACK_OVERRIDE_KINDS:
+                raise ValueError("modpack override asset_kind must be one of: " + ", ".join(sorted(MODPACK_OVERRIDE_KINDS)))
+            file_rules = {asset_kind: {"extensions": None}}
+            expected_root = ""
         else:
-            raise ValueError("file import currently targets resource_pack or adventure projects")
+            raise ValueError("unsupported project type for file import")
         if asset_kind not in file_rules:
             raise ValueError("asset_kind is not supported for {} projects".format(project_type))
         source_input = Path(source_path).expanduser()
@@ -653,18 +667,28 @@ class MultiProjectManager:
         parts = Path(relative).parts
         if Path(relative).is_absolute() or not parts or any(part in {"", ".", ".."} for part in parts):
             raise ValueError("destination_relative_path must be a safe relative path")
-        minimum_parts = 5 if file_rules[asset_kind].get("nested") else 4
-        if len(parts) < minimum_parts or parts[0] != expected_root:
-            raise ValueError("{} files must use {}/<namespace>/<folder>/<file>".format(project_type, expected_root))
-        namespace = parts[1]
-        if not re.fullmatch(r"[a-z0-9_.-]{1,64}", namespace):
-            raise ValueError("asset namespace is invalid")
-        rule = file_rules[asset_kind]
-        if parts[2] != rule["folder"]:
-            raise ValueError("asset kind {} must be placed under {}/<namespace>/{}".format(asset_kind, expected_root, rule["folder"]))
-        suffix = Path(parts[-1]).suffix.casefold()
-        if suffix not in rule["extensions"]:
-            raise ValueError("file extension {} is not allowed for {}".format(suffix, asset_kind))
+        if project_type == "modpack":
+            if len(parts) < 2 or parts[0] not in {"overrides", "client-overrides", "server-overrides"}:
+                raise ValueError("modpack files must be placed under overrides/, client-overrides/ or server-overrides/")
+            namespace = ""
+            suffix = Path(parts[-1]).suffix.casefold()
+            if asset_kind == "functions" and suffix != ".mcfunction":
+                raise ValueError("functions override files must use .mcfunction")
+            if asset_kind in {"resource_packs", "datapacks"} and suffix not in {".zip", ".mrpack"}:
+                raise ValueError("{} override files must use .zip or .mrpack".format(asset_kind))
+        else:
+            minimum_parts = 5 if file_rules[asset_kind].get("nested") else 4
+            if len(parts) < minimum_parts or parts[0] != expected_root:
+                raise ValueError("{} files must use {}/<namespace>/<folder>/<file>".format(project_type, expected_root))
+            namespace = parts[1]
+            if not re.fullmatch(r"[a-z0-9_.-]{1,64}", namespace):
+                raise ValueError("asset namespace is invalid")
+            rule = file_rules[asset_kind]
+            if parts[2] != rule["folder"]:
+                raise ValueError("asset kind {} must be placed under {}/<namespace>/{}".format(asset_kind, expected_root, rule["folder"]))
+            suffix = Path(parts[-1]).suffix.casefold()
+            if suffix not in rule["extensions"]:
+                raise ValueError("file extension {} is not allowed for {}".format(suffix, asset_kind))
         destination_candidate = path.parent / relative
         if destination_candidate.is_symlink():
             raise ValueError("destination must not be a symbolic link")
