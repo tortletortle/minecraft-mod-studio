@@ -9,7 +9,7 @@ from enum import Enum
 from typing import Any, Mapping, Optional, Tuple
 
 
-_OBJECT_ID_RE = re.compile(r"^[a-z][a-z0-9_.-]{1,95}$")
+_OBJECT_ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$")
 _IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$")
 _SEMVER_RE = re.compile(
     r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
