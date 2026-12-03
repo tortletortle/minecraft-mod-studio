@@ -1,0 +1,10 @@
+# Local MCP configuration and runtime data
+.cursor/mcp.json
+.codex/config.toml
+.studio-mcp/
+
+# Python runtime artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
