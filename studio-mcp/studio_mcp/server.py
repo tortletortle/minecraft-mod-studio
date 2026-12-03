@@ -19,6 +19,7 @@ from .runtime_tools import register_live_debugger_tools
 from .god_mode_tools import register_god_mode_tools
 from .plugins import PluginRegistry
 from .structure_studio import StructureStudio
+from .project_types import MultiProjectManager
 
 
 SERVER_INSTRUCTIONS = (
@@ -41,6 +42,7 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
     ai_templates = TemplateRegistry()
     plugins = PluginRegistry(workspace)
     structures = StructureStudio(domain_store)
+    multi_projects = MultiProjectManager(workspace)
 
     def register(category: str, annotations: ToolAnnotations):
         def decorate(function):
@@ -708,6 +710,138 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
     def studio_structure_export_plan(structure_id: str) -> dict[str, Any]:
         """Produce a validated neutral export plan; does not claim Minecraft NBT export."""
         return structures.export_plan(structure_id)
+
+
+    # Independent Resource Pack, Adventure and Modpack project lifecycles.
+    @register("project_types", read_only)
+    def studio_project_type_catalog() -> dict[str, Any]:
+        """List project types and their intended domain collections and export targets."""
+        return multi_projects.type_catalog()
+
+    @register("project_types", read_only)
+    def studio_multi_project_list(
+        limit: Annotated[int, Field(ge=1, le=1000)] = 100,
+    ) -> dict[str, Any]:
+        """List Resource Pack, Adventure and Modpack projects in the configured workspace."""
+        return multi_projects.list_projects(limit)
+
+    @register("project_types", build_action)
+    def studio_multi_project_create(
+        project_type: str,
+        project_id: str,
+        name: str,
+        minecraft_version: str,
+        loader: str = "vanilla",
+        description: str = "",
+        project_dir: str = "",
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Create a versioned Resource Pack, Adventure or Modpack project manifest and asset workspace."""
+        return multi_projects.create(project_type, project_id, name, minecraft_version, loader, description, project_dir, confirm)
+
+    @register("project_types", read_only)
+    def studio_multi_project_open(project_id_or_path: str) -> dict[str, Any]:
+        """Open an existing Resource Pack, Adventure or Modpack project by ID or manifest path."""
+        return multi_projects.open(project_id_or_path)
+
+    @register("project_types", mutating)
+    def studio_multi_project_close() -> dict[str, Any]:
+        """Close the active multi-domain project without deleting its files."""
+        return multi_projects.close()
+
+    @register("project_types", read_only)
+    def studio_multi_project_info() -> dict[str, Any]:
+        """Read the active multi-domain project metadata, revision, target and asset counts."""
+        return multi_projects.info()
+
+    @register("project_types", read_only)
+    def studio_multi_project_validate() -> dict[str, Any]:
+        """Validate the active multi-domain project schema, asset IDs, relation types and references."""
+        return multi_projects.validate()
+
+    @register("project_types", build_action)
+    def studio_multi_project_snapshot(confirm: StrictBool = False) -> dict[str, Any]:
+        """Create a timestamped snapshot of the active multi-domain project; requires confirmation."""
+        return multi_projects.snapshot(confirm)
+
+    @register("project_types", read_only)
+    def studio_multi_project_export_plan() -> dict[str, Any]:
+        """Build a validated export plan and report missing target-format adapters."""
+        return multi_projects.export_plan()
+
+    @register("project_types", read_only)
+    def studio_multi_project_asset_list(
+        kind: str = "",
+        query: str = "",
+        limit: Annotated[int, Field(ge=1, le=1000)] = 200,
+    ) -> dict[str, Any]:
+        """Search domain assets in the active Resource Pack, Adventure or Modpack project."""
+        return multi_projects.list_assets(kind, query, limit)
+
+    @register("project_types", read_only)
+    def studio_multi_project_asset_get(object_id: str) -> dict[str, Any]:
+        """Read one domain asset from the active multi-domain project."""
+        return multi_projects.get_asset(object_id)
+
+    @register("project_types", build_action)
+    def studio_multi_project_asset_create(
+        kind: str,
+        object_id: str,
+        name: str,
+        properties: dict[str, Any],
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Create one versioned domain asset in the active multi-domain project."""
+        return multi_projects.create_asset(kind, object_id, name, properties, confirm)
+
+    @register("project_types", build_action)
+    def studio_multi_project_asset_update(
+        object_id: str,
+        expected_revision: Annotated[int, Field(ge=1)],
+        name: str = "",
+        properties: dict[str, Any] | None = None,
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Update one domain asset using optimistic revision checks and explicit confirmation."""
+        return multi_projects.update_asset(object_id, expected_revision, name, properties, confirm)
+
+    @register("project_types", build_action)
+    def studio_multi_project_asset_delete(
+        object_id: str,
+        expected_revision: Annotated[int, Field(ge=1)],
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Delete an unreferenced domain asset using optimistic revision checks."""
+        return multi_projects.delete_asset(object_id, expected_revision, confirm)
+
+    @register("project_types", build_action)
+    def studio_multi_project_relation_add(
+        relation_type: str,
+        source_id: str,
+        target_id: str,
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Add a typed relation between two existing domain assets."""
+        return multi_projects.add_relation(relation_type, source_id, target_id, confirm)
+
+    @register("project_types", read_only)
+    def studio_multi_project_relation_list(object_id: str = "") -> dict[str, Any]:
+        """List project relations, optionally filtered to one asset ID."""
+        return multi_projects.list_relations(object_id)
+
+    @register("project_types", read_only)
+    def studio_multi_project_dependency_graph() -> dict[str, Any]:
+        """Read the active project's dependency graph and detect cycles."""
+        return multi_projects.dependency_graph()
+
+    @register("project_types", build_action)
+    def studio_multi_project_template_instantiate(
+        template_id: str,
+        prefix: str = "",
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Instantiate a researched Mod Resource Template inside the active multi-domain project."""
+        return multi_projects.instantiate_template(template_id, prefix, confirm)
 
     return server
 
