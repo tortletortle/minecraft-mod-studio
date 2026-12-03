@@ -614,8 +614,6 @@ class MultiProjectManager:
         """Copy a workspace file into a Resource Pack or Adventure data tree and register its asset record."""
         if confirm is not True:
             return {"status": "approval_required", "kind": asset_kind, "objectId": object_id}
-        if asset_kind not in ASSET_FILE_RULES:
-            raise ValueError("asset_kind must be one of: " + ", ".join(ASSET_FILE_RULES))
         if not IDENTIFIER.fullmatch(object_id):
             raise ValueError("object_id must match " + IDENTIFIER.pattern)
         if not isinstance(name, str) or not name.strip() or len(name) > 160:
