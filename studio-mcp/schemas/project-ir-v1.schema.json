@@ -25,7 +25,8 @@
     "projectId": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
-      "maxLength": 96
+      "maxLength": 96,
+      "minLength": 2
     },
     "projectType": {
       "enum": [
@@ -415,7 +416,8 @@
         "id": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
-          "maxLength": 96
+          "maxLength": 96,
+          "minLength": 2
         },
         "kind": {
           "type": "string",
@@ -526,12 +528,14 @@
         "from": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
-          "maxLength": 96
+          "maxLength": 96,
+          "minLength": 2
         },
         "to": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
-          "maxLength": 96
+          "maxLength": 96,
+          "minLength": 2
         }
       }
     }
