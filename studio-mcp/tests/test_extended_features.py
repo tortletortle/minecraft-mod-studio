@@ -296,7 +296,7 @@ class StructureStudioTests(ExtendedFeatureFixture):
         self.assertTrue(nbt_path.is_file())
         self.assertTrue(archive_path.is_file())
         raw_nbt = gzip.decompress(nbt_path.read_bytes())
-        self.assertTrue(raw_nbt.startswith(b"\\x0a\\x00\\x00"))
+        self.assertTrue(raw_nbt.startswith(b"\x0a\x00\x00"))
         with zipfile.ZipFile(archive_path) as archive:
             names = set(archive.namelist())
             self.assertIn("pack.mcmeta", names)
