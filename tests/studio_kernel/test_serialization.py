@@ -24,6 +24,9 @@ def make_object(object_id, kind="entity"):
         object_revision=2,
         source=ObjectSource(ObjectSourceType.IMPORTED, "import://example/mod.jar"),
         localized_name={"en-US": object_id, "zh-CN": "导入对象"},
+        properties={"maxStackSize": 16, "custom": {"enabled": True}},
+        created_at="2026-12-03T00:00:00+00:00",
+        updated_at="2026-12-03T00:00:00+00:00",
     )
 
 
