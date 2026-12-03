@@ -31,7 +31,7 @@ Resource Pack、Adventure、Modpack 现有独立项目 manifest，不再要求�
 - Adventure：任务、目标、NPC、对话、地点、日志、触发器、条件、奖励和叙事变量。
 - Modpack：模组条目、版本/加载器配置、配置文件、资源包和数据包集合。
 
-Resource Pack 已支持从工作区导入 PNG、JSON、OGG、GLSL 等资源文件，并按显式格式元数据生成实际 ZIP：1.21.9+ / 26.x 使用 min_format/max_format，旧版本使用 pack_format；导出前会检查路径边界、文件存在性和 SHA-256。Adventure Data Pack 和 Modrinth/CurseForge Modpack 适配器仍标记为 not_implemented。快照复制 manifest 与 assets/，不跟随符号链接。
+Resource Pack 已支持从工作区导入 PNG、JSON、OGG、GLSL 等资源文件，并按显式格式元数据生成实际 ZIP：1.21.9+ / 26.x 使用 min_format/max_format，旧版本使用 pack_format；导出前会检查路径边界、文件存在性和 SHA-256。Adventure Data Pack 和 Modpack 已提供 Modrinth .mrpack 与 CurseForge manifest ZIP 打包；前者要求每个 mod 条目包含 SHA-1、SHA-512、HTTPS 下载 URL 和文件大小，后者要求 CurseForge project/file ID。两种格式均支持已跟踪的 override 文件。快照复制 manifest 与 assets/，不跟随符号链接。
 
 ## 3. 39 类项目对象
 
@@ -119,12 +119,16 @@ AI 模板与资源模板是两个独立目录：前者规定任务工作流、�
 6. 接入 Structure Studio、插件 SDK、资源库、UI Workbench 和发布工作流。
 7. 为 ResourceProject、AdventureProject、ModpackProject 建立真正的项目创建、打开、保存和导出生命周期。
 
-## 9. Structure Studio 与 Plugin SDK
+## 9. Modpack 导入与打包
+
+Modpack 项目要求明确的 Minecraft 版本、加载器和加载器版本。Modrinth 条目包含实例内路径、SHA-1、SHA-512、HTTPS 下载地址、文件大小及可选客户端/服务端环境约束；下载地址只允许 Modrinth、GitHub、raw.githubusercontent.com 和 GitLab 的 HTTPS 主机。CurseForge 条目使用 project ID、file ID 和 required 标志。打包器只生成 manifest/index 和已跟踪 override 文件，不下载或重新分发第三方 Mod JAR。Modrinth 支持 overrides、client-overrides、server-overrides；CurseForge 仅接受 overrides。
+
+## 10. Structure Studio 与 Plugin SDK
 
 Structure Studio 当前支持最多 128×128×128 尺寸边界、256 项方块调色板、65,536 个体素、房间节点和连接关系；支持对象级 Revision 检查、结构校验和中性格式导出计划。Minecraft NBT / Data Pack 实际导出尚未接入。
 
 Plugin SDK 当前是数据型扩展协议：插件 manifest 声明领域、能力、依赖和权限；安装后默认禁用；只有 allowlist 中的权限可被显式授予；禁用会清空授权；卸载前检查依赖。插件代码加载与执行明确关闭。
 
-## 10. 开发与验证约定
+## 11. 开发与验证约定
 
 用户负责在本地环境进行最终集成测试。本阶段先完成接口、数据模型、模块和配置，不因尚未具备完整测试环境而删减功能域。代码中必须保留明确状态：available、runtime_unavailable、unsupported、not_implemented、not_tested 等；禁止把未接入后端的对象描述成已生成或已运行。
