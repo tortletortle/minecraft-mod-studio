@@ -17,6 +17,7 @@ from .domain_assets import DomainAssetStore, DOMAIN_KINDS
 from .ai_templates import TemplateRegistry
 from .runtime_tools import register_live_debugger_tools
 from .god_mode_tools import register_god_mode_tools
+from .plugins import PluginRegistry
 
 
 SERVER_INSTRUCTIONS = (
@@ -37,6 +38,7 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
     tool_catalog: list[str] = []
     domain_store = DomainAssetStore(workspace)
     ai_templates = TemplateRegistry()
+    plugins = PluginRegistry(workspace)
 
     def register(category: str, annotations: ToolAnnotations):
         def decorate(function):
@@ -571,6 +573,56 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
     ) -> dict[str, Any]:
         """Apply a previously reviewable reference migration; requires confirm=true."""
         return domain_store.migration_apply(old_object_id, new_object_id, confirm)
+
+
+    # Data-only Plugin SDK: manifest validation and explicit permission management.
+    @register("plugins", read_only)
+    def studio_plugin_list() -> dict[str, Any]:
+        """List installed data-only plugins and their enabled/granted-permission state."""
+        return plugins.list_plugins()
+
+    @register("plugins", read_only)
+    def studio_plugin_validate(manifest: dict[str, Any]) -> dict[str, Any]:
+        """Validate a plugin manifest without installing or executing it."""
+        return {"status": "valid", "manifest": plugins.validate_manifest(manifest), "execution": "disabled_data_only"}
+
+    @register("plugins", build_action)
+    def studio_plugin_install(
+        manifest: dict[str, Any],
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Install a validated data-only plugin manifest; it remains disabled until permissions are granted."""
+        return plugins.install(manifest, confirm)
+
+    @register("plugins", build_action)
+    def studio_plugin_enable(
+        plugin_id: str,
+        permissions: list[str],
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Enable a plugin only for a subset of its declared, allowlisted permissions."""
+        return plugins.set_enabled(plugin_id, True, permissions, confirm)
+
+    @register("plugins", build_action)
+    def studio_plugin_disable(
+        plugin_id: str,
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Disable a plugin and revoke all of its granted permissions."""
+        return plugins.set_enabled(plugin_id, False, [], confirm)
+
+    @register("plugins", read_only)
+    def studio_plugin_capability_preview(plugin_id: str) -> dict[str, Any]:
+        """Inspect plugin capabilities, requested permissions and effective grants."""
+        return plugins.capability_preview(plugin_id)
+
+    @register("plugins", build_action)
+    def studio_plugin_uninstall(
+        plugin_id: str,
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Uninstall a plugin only when no installed plugin depends on it."""
+        return plugins.uninstall(plugin_id, confirm)
 
     return server
 
