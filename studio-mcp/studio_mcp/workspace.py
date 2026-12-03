@@ -713,14 +713,21 @@ class ProjectWorkspace:
             "model": self.relative_path(model_copy),
             "modelSha256": _sha256(model_bytes),
         }
-        # The multi-domain registry is a versioned project companion file.
-        # Snapshots must preserve it together with the creature source and model.
-        domain_assets = path.parent / "project.assets.json"
-        if domain_assets.is_file():
-            assets_copy = folder / "project.assets.json"
-            shutil.copyfile(domain_assets, assets_copy)
-            manifest["domainAssets"] = self.relative_path(assets_copy)
-            manifest["domainAssetsSha256"] = _sha256(assets_copy.read_bytes())
+        # The unified Project IR is the canonical home for all 42 domain object collections.
+        # Retain the old sidecar only for snapshots made before the one-time migration.
+        project_ir = path.parent / "studio.project.json"
+        if project_ir.is_file():
+            ir_copy = folder / "studio.project.json"
+            shutil.copyfile(project_ir, ir_copy)
+            manifest["projectIR"] = self.relative_path(ir_copy)
+            manifest["projectIRSha256"] = _sha256(ir_copy.read_bytes())
+        else:
+            legacy_assets = path.parent / "project.assets.json"
+            if legacy_assets.is_file():
+                assets_copy = folder / "project.assets.json"
+                shutil.copyfile(legacy_assets, assets_copy)
+                manifest["legacyDomainAssets"] = self.relative_path(assets_copy)
+                manifest["legacyDomainAssetsSha256"] = _sha256(assets_copy.read_bytes())
         plugin_registry = path.parent / "plugins.json"
         if plugin_registry.is_file():
             plugins_copy = folder / "plugins.json"
