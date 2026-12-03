@@ -721,6 +721,12 @@ class ProjectWorkspace:
             shutil.copyfile(domain_assets, assets_copy)
             manifest["domainAssets"] = self.relative_path(assets_copy)
             manifest["domainAssetsSha256"] = _sha256(assets_copy.read_bytes())
+        plugin_registry = path.parent / "plugins.json"
+        if plugin_registry.is_file():
+            plugins_copy = folder / "plugins.json"
+            shutil.copyfile(plugin_registry, plugins_copy)
+            manifest["plugins"] = self.relative_path(plugins_copy)
+            manifest["pluginsSha256"] = _sha256(plugins_copy.read_bytes())
         self._atomic_write(folder / "snapshot.json", _json_bytes(manifest))
         return {"status": "snapshotted", **manifest}
 
