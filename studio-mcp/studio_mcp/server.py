@@ -113,7 +113,7 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
             "structureTools": ["studio_structure_create", "studio_structure_inspect", "studio_structure_place_block", "studio_structure_remove_block", "studio_structure_add_room", "studio_structure_connect_rooms", "studio_structure_validate", "studio_structure_room_graph", "studio_structure_export_plan"],
             "pluginSdk": {"mode": "data_only", "executesPluginCode": False, "permissionGrant": "explicit_allowlisted"},
             "structureStudio": {"mode": "voxel_and_room_graph_data", "minecraftNbtExport": "not_implemented"},
-            "multiProjectTools": ["studio_project_type_catalog", "studio_multi_project_list", "studio_multi_project_create", "studio_multi_project_open", "studio_multi_project_close", "studio_multi_project_info", "studio_multi_project_validate", "studio_multi_project_snapshot", "studio_multi_project_export_plan", "studio_multi_project_asset_list", "studio_multi_project_asset_get", "studio_multi_project_asset_create", "studio_multi_project_asset_update", "studio_multi_project_asset_delete", "studio_multi_project_relation_add", "studio_multi_project_relation_list", "studio_multi_project_dependency_graph", "studio_multi_project_template_instantiate", "studio_multi_project_asset_import_file", "studio_multi_project_resource_pack_export", "studio_multi_project_adventure_datapack_export", "studio_multi_project_modpack_entry_add", "studio_multi_project_modrinth_export", "studio_multi_project_curseforge_export"],
+            "multiProjectTools": ["studio_project_type_catalog", "studio_multi_project_list", "studio_multi_project_create", "studio_multi_project_open", "studio_multi_project_close", "studio_multi_project_info", "studio_multi_project_validate", "studio_multi_project_snapshot", "studio_multi_project_export_plan", "studio_multi_project_asset_list", "studio_multi_project_asset_get", "studio_multi_project_asset_create", "studio_multi_project_asset_update", "studio_multi_project_asset_delete", "studio_multi_project_relation_add", "studio_multi_project_relation_list", "studio_multi_project_dependency_graph", "studio_multi_project_template_instantiate", "studio_multi_project_asset_import_file", "studio_multi_project_resource_pack_export", "studio_multi_project_adventure_datapack_export", "studio_multi_project_modpack_entry_add", "studio_multi_project_modrinth_export", "studio_multi_project_curseforge_export", "studio_multi_project_pack_format_lookup"],
             "resourcePackFileRules": {"textures": "PNG", "models": "JSON", "item_models": "JSON", "block_states": "JSON", "sounds": "OGG", "sound_definitions": "sounds.json", "particles": "JSON", "languages": "JSON", "fonts": "JSON", "shaders": "FSH/VSH/GLSL", "atlases": "JSON"},
             "resourcePackFormatMetadata": {"modern": ["min_format", "max_format"], "legacy": ["pack_format"]},
             "adventureDataPack": {"rawImportedFilesZipExport": "available", "customQuestNpcDialogueRuntime": "not_implemented"},
@@ -855,10 +855,17 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
         """Import an allowlisted workspace file into a Resource Pack or Adventure project and track its hash."""
         return multi_projects.import_asset_file(asset_kind, object_id, name, source_path, destination_relative_path, confirm)
 
+
+
+    @register("project_types", read_only)
+    def studio_multi_project_pack_format_lookup(minecraft_version: str = "") -> dict[str, Any]:
+        """Look up exact Java resource/data pack formats for a version; unknown versions are never guessed."""
+        return multi_projects.pack_format_lookup(minecraft_version)
+
     @register("project_types", build_action)
     def studio_multi_project_resource_pack_export(
         description: Annotated[str, Field(min_length=1, max_length=256)],
-        format_mode: str = "modern",
+        format_mode: str = "auto",
         pack_format: Annotated[int, Field(ge=1, le=10000)] | None = None,
         min_format: list[int] | None = None,
         max_format: list[int] | None = None,
