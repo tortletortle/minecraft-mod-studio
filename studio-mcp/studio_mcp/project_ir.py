@@ -142,6 +142,8 @@ class ProjectIRStore:
             raise ValueError("legacy project.assets.json is not valid UTF-8 JSON") from exc
         if not isinstance(legacy, dict) or legacy.get("schemaVersion") != "1.0.0":
             raise ValueError("unsupported legacy project.assets.json format")
+        if not isinstance(legacy.get("assets"), dict) or not isinstance(legacy.get("relations"), list):
+            raise ValueError("legacy project.assets.json has an invalid root structure")
         if legacy.get("projectId") != project["project"]["modId"]:
             raise ValueError("legacy domain store projectId does not match the active V0.1 project")
         manifest = cls.empty_mod_manifest(project, source_project)
@@ -175,6 +177,8 @@ class ProjectIRStore:
     @classmethod
     def _normalise_manifest(cls, data: dict[str, Any]) -> dict[str, Any]:
         result = copy.deepcopy(data)
+        if not isinstance(result, dict):
+            return result
         if isinstance(result.get("assets"), dict):
             for kind in DOMAIN_KINDS:
                 result["assets"].setdefault(kind, [])
@@ -267,6 +271,8 @@ class ProjectIRStore:
                 issues.append({"severity": "error", "code": "PROJECT_IR_RELATION_TYPE_INVALID", "index": index, "type": relation.get("type")})
             if relation.get("from") not in ids or relation.get("to") not in ids:
                 issues.append({"severity": "error", "code": "PROJECT_IR_RELATION_ENDPOINT_MISSING", "index": index})
+            if relation.get("from") == relation.get("to") and relation.get("type") in {"depends_on", "contains"}:
+                issues.append({"severity": "error", "code": "PROJECT_IR_RELATION_SELF_REFERENCE", "index": index})
         if not isinstance(data.get("metadata", {}), dict):
             issues.append({"severity": "error", "code": "PROJECT_IR_METADATA_INVALID", "message": "metadata must be an object"})
         if not issues:
@@ -379,7 +385,7 @@ class ProjectIRStore:
         parent = candidate.parent.resolve()
         if not parent.is_relative_to(root):
             raise ValueError("Project IR destination must remain inside the configured workspace")
-        if candidate.exists() and candidate.is_symlink():
+        if candidate.is_symlink():
             raise ValueError("Project IR destination must not be a symbolic link")
         normalized = cls._normalise_manifest(data)
         issues = cls.validate_manifest(normalized)
