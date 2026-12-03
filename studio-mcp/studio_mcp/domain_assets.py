@@ -42,7 +42,7 @@ def _slug(value: str) -> str:
 
 
 class DomainAssetStore:
-    """Versioned domain-object store stored beside the active V0.1 project file.
+    """Versioned domain-object facade backed by the canonical unified studio.project.json Project IR.
 
     The V0.1 creature compiler remains authoritative for generated runtime code.
     This store provides typed project objects for the wider product domains without
@@ -150,7 +150,7 @@ class DomainAssetStore:
                 {"id": "modpack_entries", "name": "Modpack entries", "projectTypes": ["modpack"], "runtimeBackend": "modpack"},
             ],
             "objectIdentity": ["id", "kind", "revision", "source", "createdAt", "updatedAt"],
-            "persistence": "project.assets.json beside the active V0.1 project file",
+            "persistence": "studio.project.json; shared canonical Project IR for all project types",
             "runtimeBoundary": "Domain objects are persisted and validated independently from generated runtime support. The V0.1 creature compiler only generates its declared creature feature set.",
         }
 
