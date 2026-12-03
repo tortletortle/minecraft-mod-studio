@@ -99,18 +99,35 @@ class StructureStudio:
     def add_room(self, structure_id: str, expected_revision: int, room_id: str, name: str, bounds: dict[str, Any], confirm: bool = False) -> dict[str, Any]:
         if confirm is not True:
             return {"status": "approval_required", "structureId": structure_id, "roomId": room_id}
+        if not isinstance(room_id, str) or not room_id.strip() or len(room_id) > 64:
+            raise ValueError("room_id must be a non-empty string of at most 64 characters")
+        if not isinstance(name, str) or not name.strip() or len(name) > 120:
+            raise ValueError("room name must be a non-empty string of at most 120 characters")
         asset = self._asset(structure_id)
         properties = copy.deepcopy(asset["properties"])
+        size = self._size(properties.get("size", {}))
+        if not isinstance(bounds, dict):
+            raise ValueError("room bounds must be an object")
+        minimum = bounds.get("min")
+        maximum = bounds.get("max")
+        min_pos = self._position(minimum, size)
+        max_pos = self._position(maximum, size)
+        if any(min_pos[axis] > max_pos[axis] for axis in ("x", "y", "z")):
+            raise ValueError("room minimum bounds must not exceed maximum bounds")
         rooms = properties.setdefault("rooms", [])
+        if not isinstance(rooms, list) or any(not isinstance(room, dict) for room in rooms):
+            raise ValueError("existing room collection is malformed")
         if any(room.get("id") == room_id for room in rooms):
             raise ValueError("room id already exists")
-        rooms.append({"id": room_id, "name": name, "bounds": copy.deepcopy(bounds)})
-        result = self.assets.update_asset(structure_id, expected_revision, properties=properties)
-        if result.get("status") == "updated":
-            validation = self.validate(structure_id)
-            if validation["status"] != "valid":
-                raise ValueError("room bounds failed structure validation: " + str(validation["issues"]))
-        return result
+        rooms.append({"id": room_id, "name": name.strip(), "bounds": {"min": min_pos, "max": max_pos}})
+        # Validate the candidate before writing so a rejected room never leaves corrupt persisted state.
+        issues = []
+        for edge in properties.get("connections", []):
+            if not isinstance(edge, dict) or edge.get("from") not in {r["id"] for r in rooms} or edge.get("to") not in {r["id"] for r in rooms}:
+                issues.append({"code": "ROOM_CONNECTION_INVALID", "edge": edge})
+        if issues:
+            raise ValueError("room graph is invalid: " + str(issues))
+        return self.assets.update_asset(structure_id, expected_revision, properties=properties)
 
     def add_connection(self, structure_id: str, expected_revision: int, from_room: str, to_room: str, connection_type: str = "door", confirm: bool = False) -> dict[str, Any]:
         if confirm is not True:
@@ -166,11 +183,33 @@ class StructureStudio:
             except Exception as exc:
                 issues.append({"code": "BLOCK_POSITION_INVALID", "index": index, "message": str(exc)})
         rooms = props.get("rooms", [])
-        room_ids = [r.get("id") for r in rooms if isinstance(r, dict)]
+        if not isinstance(rooms, list):
+            issues.append({"code": "ROOMS_INVALID", "message": "rooms must be an array"})
+            rooms = []
+        room_ids = []
+        for index, room in enumerate(rooms):
+            if not isinstance(room, dict) or not isinstance(room.get("id"), str):
+                issues.append({"code": "ROOM_INVALID", "index": index})
+                continue
+            room_ids.append(room["id"])
+            bounds = room.get("bounds")
+            try:
+                if not isinstance(bounds, dict):
+                    raise ValueError("bounds must be an object")
+                min_pos = self._position(bounds.get("min"), size)
+                max_pos = self._position(bounds.get("max"), size)
+                if any(min_pos[axis] > max_pos[axis] for axis in ("x", "y", "z")):
+                    raise ValueError("minimum bounds exceed maximum bounds")
+            except (TypeError, ValueError) as exc:
+                issues.append({"code": "ROOM_BOUNDS_INVALID", "index": index, "message": str(exc)})
         if len(room_ids) != len(set(room_ids)):
             issues.append({"code": "DUPLICATE_ROOM_ID", "message": "room IDs must be unique"})
-        for edge in props.get("connections", []):
-            if edge.get("from") not in room_ids or edge.get("to") not in room_ids:
+        connections = props.get("connections", [])
+        if not isinstance(connections, list):
+            issues.append({"code": "CONNECTIONS_INVALID", "message": "connections must be an array"})
+            connections = []
+        for edge in connections:
+            if not isinstance(edge, dict) or edge.get("from") not in room_ids or edge.get("to") not in room_ids:
                 issues.append({"code": "ROOM_CONNECTION_INVALID", "edge": edge})
         return {
             "status": "valid" if not issues else "invalid",
