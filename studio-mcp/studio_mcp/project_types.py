@@ -307,6 +307,10 @@ class MultiProjectManager:
             raise ValueError("resource_pack projects use loader=vanilla")
         if project_type == "adventure" and loader != "vanilla":
             raise ValueError("adventure projects currently target vanilla datapack/resource-pack formats")
+        if project_type == "modpack" and loader != "vanilla" and not re.fullmatch(r"[0-9A-Za-z.+_-]{1,48}", loader_version):
+            raise ValueError("modpack projects using a loader require a valid loader_version")
+        if loader == "vanilla" and loader_version:
+            raise ValueError("loader_version must be empty when loader=vanilla")
         existing_ids = {item["projectId"] for item in self.list_projects(limit=1000)["projects"]}
         if project_id in existing_ids:
             raise ValueError("project_id already exists in the workspace: " + project_id)
@@ -334,7 +338,10 @@ class MultiProjectManager:
                 "generationStatus": "not_implemented_until_backend_registered",
             },
         }
-        self._validate_manifest(data, manifest_path)
+        validation_issues = self._validate_manifest(data, manifest_path)
+        validation_errors = [issue for issue in validation_issues if issue["severity"] == "error"]
+        if validation_errors:
+            raise ValueError("new project manifest is invalid: " + json.dumps(validation_errors, ensure_ascii=False))
         directory.mkdir(parents=True, exist_ok=False)
         try:
             self._atomic_write(manifest_path, _canonical(data))
