@@ -73,7 +73,7 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
 
     @register("platform", read_only)
     def studio_capabilities() -> dict[str, Any]:
-        """List implemented Studio MCP capabilities and explicitly unsupported asset domains."""
+        """List implemented Studio MCP capabilities and distinguish data editing from runtime backend coverage."""
         return {
             "productLine": "Minecraft Mod Studio V0.1",
             "supported": {
