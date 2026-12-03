@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "studio-mcp"))
 
+from studio_mcp.domain_assets import DomainAssetStore  # noqa: E402
 from studio_mcp.server import build_server  # noqa: E402
 from studio_mcp.workspace import ProjectWorkspace, Telemetry  # noqa: E402
 
@@ -136,6 +137,9 @@ class ProjectWorkspaceTests(unittest.TestCase):
         self.assertEqual("generated_sources_modified", result["reason"])
 
     def test_gradle_build_runs_on_verified_generated_project(self) -> None:
+        domain_assets = DomainAssetStore(self.workspace)
+        domain_assets.create_asset("items", "integration_token", "Integration Token", {"maxStackSize": 16})
+        domain_assets.create_asset("blocks", "integration_block", "Integration Block", {"hardness": 2.0})
         self.workspace.generate_project("build/verified")
         result = self.workspace.gradle_build("build/verified")
         self.assertEqual("built", result["status"], result)
