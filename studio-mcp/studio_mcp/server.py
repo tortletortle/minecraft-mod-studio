@@ -15,6 +15,7 @@ from . import REPO_ROOT
 from .workspace import ProjectWorkspace
 from .domain_assets import DomainAssetStore, DOMAIN_KINDS
 from .ai_templates import TemplateRegistry
+from .runtime_tools import register_live_debugger_tools
 
 
 SERVER_INSTRUCTIONS = (
@@ -27,7 +28,7 @@ SERVER_INSTRUCTIONS = (
 )
 
 
-def build_server(workspace: ProjectWorkspace) -> MCPServer:
+def build_server(workspace: ProjectWorkspace, connection_file: Path | None = None) -> MCPServer:
     server = MCPServer("Minecraft Mod Studio", instructions=SERVER_INSTRUCTIONS)
     read_only = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
     mutating = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
@@ -294,6 +295,9 @@ def build_server(workspace: ProjectWorkspace) -> MCPServer:
         """Compile in memory and list every generated file with byte size and SHA-256."""
         return workspace.asset_manifest()
 
+    runtime_tool_names = register_live_debugger_tools(server, connection_file)
+    tool_catalog.extend(runtime_tool_names)
+
     @register("telemetry", read_only)
     def studio_telemetry_summary() -> dict[str, Any]:
         """Summarize local MCP tool calls without exposing raw argument values."""
@@ -511,12 +515,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--workspace-root", type=Path, default=REPO_ROOT)
     parser.add_argument("--default-project", default="")
     parser.add_argument("--telemetry-dir", default="")
+    parser.add_argument("--connection-file", type=Path, default=None)
     args = parser.parse_args(argv)
 
     workspace = ProjectWorkspace(args.workspace_root, args.telemetry_dir or None)
     if args.default_project:
         workspace.open_project(args.default_project)
-    build_server(workspace).run(transport="stdio")
+    build_server(workspace, args.connection_file.expanduser() if args.connection_file else None).run(transport="stdio")
 
 
 if __name__ == "__main__":
