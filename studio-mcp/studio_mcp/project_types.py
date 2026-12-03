@@ -98,6 +98,18 @@ def _validate_modrinth_downloads(downloads: Any) -> list[str]:
     return normalized
 
 
+
+def _zip_write_bytes(archive: zipfile.ZipFile, archive_name: str, content: bytes) -> None:
+    info = zipfile.ZipInfo(archive_name, date_time=(1980, 1, 1, 0, 0, 0))
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = 0o100644 << 16
+    archive.writestr(info, content, compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
+
+
+def _zip_write_file(archive: zipfile.ZipFile, source: Path, archive_name: str) -> None:
+    _zip_write_bytes(archive, archive_name, source.read_bytes())
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -895,9 +907,9 @@ class MultiProjectManager:
         os.close(fd)
         try:
             with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-                archive.writestr("pack.mcmeta", json.dumps(pack_meta, ensure_ascii=False, indent=2) + "\n")
+                _zip_write_bytes(archive, "pack.mcmeta", (json.dumps(pack_meta, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
                 for file_path, archive_name, _size in sorted(tracked, key=lambda item: item[1]):
-                    archive.write(file_path, arcname=archive_name)
+                    _zip_write_file(archive, file_path, archive_name)
             os.replace(temporary, output)
         finally:
             try:
@@ -1009,9 +1021,9 @@ class MultiProjectManager:
         os.close(fd)
         try:
             with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-                archive.writestr("pack.mcmeta", json.dumps(pack_meta, ensure_ascii=False, indent=2) + "\n")
+                _zip_write_bytes(archive, "pack.mcmeta", (json.dumps(pack_meta, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
                 for file_path, archive_name, _size in sorted(tracked, key=lambda item: item[1]):
-                    archive.write(file_path, arcname=archive_name)
+                    _zip_write_file(archive, file_path, archive_name)
             os.replace(temporary, output)
         finally:
             try:
@@ -1203,9 +1215,9 @@ class MultiProjectManager:
         os.close(fd)
         try:
             with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-                archive.writestr("modrinth.index.json", json.dumps(index, ensure_ascii=False, indent=2) + "\n")
+                _zip_write_bytes(archive, "modrinth.index.json", (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
                 for file_path, archive_name in overrides:
-                    archive.write(file_path, arcname=archive_name)
+                    _zip_write_file(archive, file_path, archive_name)
             os.replace(temporary, output)
         finally:
             try:
@@ -1291,9 +1303,9 @@ class MultiProjectManager:
         os.close(fd)
         try:
             with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-                archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+                _zip_write_bytes(archive, "manifest.json", (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
                 for file_path, archive_name in overrides:
-                    archive.write(file_path, arcname=archive_name)
+                    _zip_write_file(archive, file_path, archive_name)
             os.replace(temporary, output)
         finally:
             try:
