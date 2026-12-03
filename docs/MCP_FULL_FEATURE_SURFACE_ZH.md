@@ -31,7 +31,7 @@ Resource Pack、Adventure、Modpack 现有独立项目 manifest，不再要求�
 - Adventure：任务、目标、NPC、对话、地点、日志、触发器、条件、奖励和叙事变量。
 - Modpack：模组条目、版本/加载器配置、配置文件、资源包和数据包集合。
 
-Resource Pack 已支持从工作区导入 PNG、JSON、OGG、GLSL 等资源文件，并按显式 pack_format 生成实际 ZIP；导出前会检查路径边界、文件存在性和 SHA-256。Adventure Data Pack 和 Modrinth/CurseForge Modpack 适配器仍标记为 not_implemented。快照复制 manifest 与 assets/，不跟随符号链接。
+Resource Pack 已支持从工作区导入 PNG、JSON、OGG、GLSL 等资源文件，并按显式格式元数据生成实际 ZIP：1.21.9+ / 26.x 使用 min_format/max_format，旧版本使用 pack_format；导出前会检查路径边界、文件存在性和 SHA-256。Adventure Data Pack 和 Modrinth/CurseForge Modpack 适配器仍标记为 not_implemented。快照复制 manifest 与 assets/，不跟随符号链接。
 
 ## 3. 39 类项目对象
 
