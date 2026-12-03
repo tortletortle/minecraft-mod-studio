@@ -8,6 +8,7 @@ import re
 import shutil
 import tempfile
 import threading
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -18,9 +19,9 @@ from .domain_assets import DOMAIN_KINDS, RELATION_TYPES, IDENTIFIER, _slug, _utc
 PROJECT_TYPES: dict[str, dict[str, Any]] = {
     "resource_pack": {
         "displayName": "Resource Pack",
-        "description": "Textures, models, sounds, language, fonts, shaders and client-side assets.",
-        "preferredDomains": ["textures", "models", "sounds", "particles", "tags", "functions", "resource_packs"],
-        "exportTargets": ["minecraft_resource_pack"],
+        "description": "Textures, models, sounds, language, fonts, shaders, atlases and client-side assets.",
+        "preferredDomains": ["textures", "models", "sounds", "particles", "languages", "fonts", "shaders", "atlases", "tags", "functions", "resource_packs"],
+        "exportTargets": ["minecraft_resource_pack_zip"],
     },
     "adventure": {
         "displayName": "Adventure Project",
@@ -424,8 +425,16 @@ class MultiProjectManager:
             "assetCounts": {kind: len(rows) for kind, rows in data["assets"].items() if rows},
             "targets": copy.deepcopy(PROJECT_TYPES[project_type]["exportTargets"]),
             "outputRoot": self.workspace.relative_path(path.parent / "exports"),
-            "exportAdapters": {target: "not_implemented" for target in PROJECT_TYPES[project_type]["exportTargets"]},
-            "note": "This is a validated export plan, not a generated Minecraft pack or launcher archive.",
+            "exportAdapters": {
+                target: ("available" if project_type == "resource_pack" else "not_implemented")
+                for target in PROJECT_TYPES[project_type]["exportTargets"]
+            },
+            "resourcePackAssetFiles": sum(
+                1 for rows in data["assets"].values() for asset in rows
+                if isinstance(asset.get("properties"), dict) and isinstance(asset["properties"].get("file"), str)
+            ) if project_type == "resource_pack" else None,
+            "note": "Resource Pack ZIP export is implemented when pack_format is supplied. Adventure Data Pack and Modpack launcher exporters remain unimplemented.",
+
         }
 
     def list_assets(self, kind: str = "", query: str = "", limit: int = 200) -> dict[str, Any]:
@@ -579,6 +588,175 @@ class MultiProjectManager:
         for node in adjacency:
             visit(node)
         return {"status": "ok", "nodes": nodes, "edges": edges, "cycleCount": len(cycles), "cycles": cycles[:100]}
+
+
+
+    def import_asset_file(
+        self,
+        asset_kind: str,
+        object_id: str,
+        name: str,
+        source_path: str,
+        destination_relative_path: str,
+        confirm: bool = False,
+    ) -> dict[str, Any]:
+        """Copy a workspace file into a Resource Pack and register its namespaced asset record."""
+        if confirm is not True:
+            return {"status": "approval_required", "kind": asset_kind, "objectId": object_id}
+        if asset_kind not in ASSET_FILE_RULES:
+            raise ValueError("asset_kind must be one of: " + ", ".join(ASSET_FILE_RULES))
+        if not IDENTIFIER.fullmatch(object_id):
+            raise ValueError("object_id must match " + IDENTIFIER.pattern)
+        if not isinstance(name, str) or not name.strip() or len(name) > 160:
+            raise ValueError("name must contain 1-160 characters")
+        path, data = self._load_active()
+        if data["projectType"] != "resource_pack":
+            raise ValueError("file import currently targets resource_pack projects only")
+        source_input = Path(source_path).expanduser()
+        source_candidate = source_input if source_input.is_absolute() else self.workspace.root / source_input
+        source = self.workspace.resolve_path(source_path, must_exist=True)
+        if source_input.is_symlink() or source_candidate.is_symlink() or not source.is_file():
+            raise ValueError("source_path must be a regular, non-symlink file")
+        source_size = source.stat().st_size
+        if source_size < 1 or source_size > 64 * 1024 * 1024:
+            raise ValueError("source file must be between 1 byte and 64 MiB")
+        relative = destination_relative_path.replace("\\", "/")
+        parts = Path(relative).parts
+        if Path(relative).is_absolute() or not parts or any(part in {"", ".", ".."} for part in parts):
+            raise ValueError("destination_relative_path must be a safe relative path")
+        if len(parts) < 4 or parts[0] != "assets":
+            raise ValueError("resource pack files must use assets/<namespace>/<folder>/<file>")
+        namespace = parts[1]
+        if not re.fullmatch(r"[a-z0-9_.-]{1,64}", namespace):
+            raise ValueError("resource pack namespace is invalid")
+        rule = ASSET_FILE_RULES[asset_kind]
+        if parts[2] != rule["folder"]:
+            raise ValueError("asset kind {} must be placed under assets/<namespace>/{}".format(asset_kind, rule["folder"]))
+        suffix = Path(parts[-1]).suffix.casefold()
+        if suffix not in rule["extensions"]:
+            raise ValueError("file extension {} is not allowed for {}".format(suffix, asset_kind))
+        destination_candidate = path.parent / relative
+        if destination_candidate.is_symlink():
+            raise ValueError("destination must not be a symbolic link")
+        destination = destination_candidate.resolve()
+        if not destination.is_relative_to(path.parent.resolve()):
+            raise ValueError("destination path escapes the project directory")
+        if destination.exists():
+            raise FileExistsError("destination asset file already exists")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix=".mms-import-", suffix=".tmp", dir=destination.parent)
+        os.close(fd)
+        try:
+            shutil.copyfile(source, temporary)
+            digest = _sha256(Path(temporary).read_bytes())
+            os.replace(temporary, destination)
+            try:
+                created = self.create_asset(asset_kind, object_id, name, {
+                    "file": relative,
+                    "namespace": namespace,
+                    "extension": suffix,
+                    "sizeBytes": source_size,
+                    "sha256": digest,
+                    "importedFrom": self.workspace.relative_path(source),
+                }, confirm=True)
+            except Exception:
+                destination.unlink(missing_ok=True)
+                raise
+            return {
+                "status": "imported",
+                "asset": created["asset"],
+                "projectRevision": created["projectRevision"],
+                "file": self.workspace.relative_path(destination),
+                "sizeBytes": source_size,
+                "sha256": digest,
+            }
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+
+    def export_resource_pack(
+        self,
+        pack_format: int,
+        description: str,
+        confirm: bool = False,
+    ) -> dict[str, Any]:
+        """Build a deterministic resource-pack ZIP from tracked, hash-verified files."""
+        if confirm is not True:
+            return {"status": "approval_required", "packFormat": pack_format}
+        if type(pack_format) is not int or not 1 <= pack_format <= 10000:
+            raise ValueError("pack_format must be an integer from 1 to 10000")
+        if not isinstance(description, str) or not description.strip() or len(description) > 256:
+            raise ValueError("description must contain 1-256 characters")
+        path, data = self._load_active()
+        if data["projectType"] != "resource_pack":
+            raise ValueError("resource pack export requires a resource_pack project")
+        tracked: list[tuple[Path, str, int]] = []
+        seen_paths: set[str] = set()
+        total_bytes = 0
+        for kind, rows in data["assets"].items():
+            for asset in rows:
+                properties = asset.get("properties", {})
+                relative = properties.get("file") if isinstance(properties, dict) else None
+                if not isinstance(relative, str):
+                    continue
+                normalized = relative.replace("\\", "/")
+                parts = Path(normalized).parts
+                if Path(normalized).is_absolute() or len(parts) < 4 or parts[0] != "assets" or any(part in {"", ".", ".."} for part in parts):
+                    raise ValueError("tracked resource path is unsafe: " + relative)
+                if normalized in seen_paths:
+                    raise ValueError("duplicate resource pack path: " + normalized)
+                seen_paths.add(normalized)
+                file_candidate = path.parent / normalized
+                if file_candidate.is_symlink():
+                    raise ValueError("tracked resource file must not be a symbolic link: " + normalized)
+                file_path = file_candidate.resolve()
+                if not file_path.is_relative_to(path.parent.resolve()) or not file_path.is_file():
+                    raise ValueError("tracked resource file is missing or escapes the project: " + normalized)
+                file_size = file_path.stat().st_size
+                total_bytes += file_size
+                if file_size > 64 * 1024 * 1024 or total_bytes > 512 * 1024 * 1024:
+                    raise ValueError("resource pack exceeds the 512 MiB total input limit")
+                expected_hash = properties.get("sha256")
+                if expected_hash and _sha256(file_path.read_bytes()) != expected_hash:
+                    raise ValueError("tracked resource file hash mismatch: " + normalized)
+                tracked.append((file_path, normalized, file_size))
+        exports = path.parent / "exports"
+        exports.mkdir(parents=True, exist_ok=True)
+        safe_version = re.sub(r"[^A-Za-z0-9_.-]+", "_", data["target"]["minecraftVersion"])
+        output = exports / "{}-{}-resource-pack.zip".format(data["projectId"], safe_version)
+        if output.exists():
+            raise FileExistsError("resource pack export already exists; move or rename the previous archive first")
+        pack_meta = {"pack": {"pack_format": pack_format, "description": description.strip()}}
+        fd, temporary = tempfile.mkstemp(prefix=".mms-resource-pack-", suffix=".zip", dir=exports)
+        os.close(fd)
+        try:
+            with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+                archive.writestr("pack.mcmeta", json.dumps(pack_meta, ensure_ascii=False, indent=2) + "\n")
+                for file_path, archive_name, _size in sorted(tracked, key=lambda item: item[1]):
+                    archive.write(file_path, arcname=archive_name)
+            os.replace(temporary, output)
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+        archive_bytes = output.read_bytes()
+        return {
+            "status": "exported",
+            "projectId": data["projectId"],
+            "projectRevision": data["revision"],
+            "outputPath": self.workspace.relative_path(output),
+            "sha256": _sha256(archive_bytes),
+            "packFormat": pack_format,
+            "fileCount": len(tracked) + 1,
+            "assetFileCount": len(tracked),
+            "inputBytes": total_bytes,
+            "archiveBytes": len(archive_bytes),
+            "format": "minecraft-resource-pack-zip",
+            "note": "pack_format is supplied by the caller; this exporter does not infer compatibility from a Minecraft version string.",
+        }
 
     def instantiate_template(self, template_id: str, prefix: str = "", confirm: bool = False) -> dict[str, Any]:
         if confirm is not True:
