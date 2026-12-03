@@ -116,6 +116,10 @@ class PluginRegistryTests(ExtendedFeatureFixture):
         manifest["script"] = "print('unsafe')"
         with self.assertRaises(ValueError):
             self.plugins.validate_manifest(manifest)
+        manifest.pop("script")
+        manifest["unrecognizedField"] = "silently ignored fields are not allowed"
+        with self.assertRaises(ValueError):
+            self.plugins.validate_manifest(manifest)
 
     def test_enabled_dependency_cannot_be_disabled_while_dependent_is_enabled(self) -> None:
         self.plugins.install(self.manifest("example.core"), confirm=True)
