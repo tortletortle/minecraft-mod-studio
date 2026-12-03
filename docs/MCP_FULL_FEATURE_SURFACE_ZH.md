@@ -113,13 +113,13 @@ AI 模板与资源模板是两个独立目录：前者规定任务工作流、�
 
 ## 8. 当前待接入的主要工程模块
 
-1. 将 42 类对象逐步纳入统一 Project IR / Studio Kernel 对象注册表，而不长期依赖 sidecar。
-2. 建立每个领域的 JSON Schema、引用校验、字段范围和迁移规则。
+1. 为 42 类领域对象逐步补齐专用 JSON Schema、字段约束、跨对象引用校验和可迁移规则；当前统一 IR / Studio Kernel ObjectRegistry 已接通，旧 sidecar 已有迁移路径。
+2. 扩展 Item / Block 行为、复杂方块状态、纹理绑定，以及 Recipe / Loot Table / Advancement 的目标版本 Schema 校验和自动化构造。
 3. 为 Effect、GUI、Worldgen、Quest、NPC、Dialogue 等剩余领域增加独立 Fabric/Data Pack 后端。
 4. 将 Live Game Debugger / God Mode 的 Fabric Companion 运行时代码接入维护主线，并对齐桥接协议版本。
 5. 接入 AI Project Operator 的资源兼容性分析、迁移预览与事务化应用。
-6. 接入 Structure Studio、插件 SDK、资源库、UI Workbench 和发布工作流。
-7. 为 ResourceProject、AdventureProject、ModpackProject 建立真正的项目创建、打开、保存和导出生命周期。
+6. 扩展 Structure Studio 的实体、方块实体 NBT、结构模板导入和游戏内放置验证；当前已支持普通方块结构 NBT 与 Data Pack ZIP 导出。
+7. 接入资源库、UI Workbench 和发布工作流；Resource Pack、Adventure、Modpack 的基础项目生命周期已建立。
 
 ## 9. Minecraft Pack Format 解析
 
