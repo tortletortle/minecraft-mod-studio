@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Mapping, Optional, Tuple
 
 
-_OBJECT_ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
+_OBJECT_ID_RE = re.compile(r"^[a-z][a-z0-9_.-]{1,95}$")
 _IDENTIFIER_RE = re.compile(r"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$")
 _SEMVER_RE = re.compile(
     r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
@@ -39,6 +40,23 @@ class ObjectRelationType(str, Enum):
     OVERRIDES = "overrides"
     IMPLEMENTS = "implements"
     LOCATED_AT = "located_at"
+    DROP_ITEM = "drop_item"
+    RECIPE_INPUT = "recipe_input"
+    RECIPE_OUTPUT = "recipe_output"
+    QUEST_TARGET = "quest_target"
+    QUEST_REWARD = "quest_reward"
+    QUEST_OBJECTIVE = "quest_objective"
+    NPC_DIALOGUE = "npc_dialogue"
+    USES_MODEL = "uses_model"
+    USES_TEXTURE = "uses_texture"
+    USES_ANIMATION = "uses_animation"
+    USES_SOUND = "uses_sound"
+    USES_BEHAVIOR = "uses_behavior"
+    USES_MECHANIC = "uses_mechanic"
+    CONTAINS = "contains"
+    ITEM_EFFECT_LINK = "item_effect_link"
+    ITEM_RECIPE = "item_recipe"
+    ITEM_GUI_LINK = "item_gui_link"
 
 
 class CapabilityStatus(str, Enum):
@@ -101,6 +119,9 @@ class ProjectObject:
     object_revision: int
     source: ObjectSource
     localized_name: Mapping[str, str]
+    properties: Mapping[str, Any] = field(default_factory=dict)
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
 
     def __post_init__(self) -> None:
         validate_object_id(self.object_id, "objectId")
@@ -120,6 +141,15 @@ class ProjectObject:
                 raise ValueError("localizedName keys must be valid locale tags")
             if not isinstance(name, str) or not name.strip():
                 raise ValueError("localizedName values must be non-empty strings")
+        if not isinstance(self.properties, Mapping):
+            raise ValueError("properties must be an object")
+        try:
+            json.dumps(dict(self.properties), ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("properties must contain JSON-compatible values") from exc
+        for field_name, value in (("createdAt", self.created_at), ("updatedAt", self.updated_at)):
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise ValueError("{} must be a non-empty string when provided".format(field_name))
 
 
 @dataclass(frozen=True)
@@ -157,6 +187,43 @@ class ObjectRegistry:
         for relation in self.relations:
             if not isinstance(relation, ObjectRelation):
                 raise ValueError("relations must contain ObjectRelation values")
+            if relation.source_object_id not in object_ids or relation.target_object_id not in object_ids:
+                raise ValueError("relations must reference objects in the same project")
+
+
+@dataclass(frozen=True)
+class ProjectIR:
+    """Typed, versioned project intermediate representation shared by every project type."""
+
+    project_id: str
+    project_type: ProjectType
+    schema_version: str
+    revision: int
+    name: str
+    target: Mapping[str, Any]
+    object_registry: ObjectRegistry
+    description: str = ""
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        validate_object_id(self.project_id, "projectId")
+        if not isinstance(self.project_type, ProjectType):
+            raise ValueError("project_type must be a ProjectType")
+        validate_semver(self.schema_version, "schemaVersion")
+        if isinstance(self.revision, bool) or not isinstance(self.revision, int) or self.revision < 0:
+            raise ValueError("revision must be a non-negative integer")
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("project name must be non-empty")
+        if not isinstance(self.target, Mapping) or not isinstance(self.target.get("minecraftVersion"), str):
+            raise ValueError("target.minecraftVersion is required")
+        if not isinstance(self.object_registry, ObjectRegistry) or self.object_registry.project_id != self.project_id:
+            raise ValueError("object_registry must belong to project_id")
+        if not isinstance(self.description, str):
+            raise ValueError("description must be a string")
+        if not isinstance(self.metadata, Mapping):
+            raise ValueError("metadata must be an object")
 
 
 @dataclass(frozen=True)
