@@ -70,10 +70,10 @@ def _item_properties(asset: dict[str, Any]) -> dict[str, Any]:
     if type(fire_resistant) is not bool:
         raise GenerationError("item {} fireResistant must be a boolean".format(asset["id"]))
     tab = properties.get("creativeTab", "ingredients")
-    if tab not in _CREATIVE_TABS:
+    if not isinstance(tab, str) or tab not in _CREATIVE_TABS:
         raise GenerationError("item {} has an unsupported creativeTab".format(asset["id"]))
     parent = properties.get("modelParent", "minecraft:item/generated")
-    if parent not in {"minecraft:item/generated", "minecraft:item/handheld"}:
+    if not isinstance(parent, str) or parent not in {"minecraft:item/generated", "minecraft:item/handheld"}:
         raise GenerationError("item {} modelParent must be minecraft:item/generated or minecraft:item/handheld".format(asset["id"]))
     texture = properties.get("texture", "minecraft:item/iron_ingot")
     return {
@@ -96,7 +96,7 @@ def _block_properties(asset: dict[str, Any]) -> dict[str, Any]:
     if type(correct_tool) is not bool:
         raise GenerationError("block {} requiresCorrectToolForDrops must be a boolean".format(asset["id"]))
     tab = properties.get("creativeTab", "building_blocks")
-    if tab not in _CREATIVE_TABS:
+    if not isinstance(tab, str) or tab not in _CREATIVE_TABS:
         raise GenerationError("block {} has an unsupported creativeTab".format(asset["id"]))
     texture = properties.get("texture", "minecraft:block/stone")
     return {
