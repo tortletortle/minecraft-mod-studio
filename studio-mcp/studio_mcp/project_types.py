@@ -801,6 +801,112 @@ class MultiProjectManager:
             "note": "Modern 1.21.9+ and 26.x packs use min_format/max_format. Legacy pack_format is available only when explicitly selected; no format is inferred from the version string.",
         }
 
+
+    def export_adventure_datapack(
+        self,
+        description: str,
+        format_mode: str = "modern",
+        pack_format: int | None = None,
+        min_format: list[int] | None = None,
+        max_format: list[int] | None = None,
+        confirm: bool = False,
+    ) -> dict[str, Any]:
+        """Build a Data Pack ZIP from tracked vanilla datapack files; custom quest runtime is not compiled."""
+        if confirm is not True:
+            return {"status": "approval_required", "formatMode": format_mode}
+        if format_mode not in {"modern", "legacy"}:
+            raise ValueError("format_mode must be modern or legacy")
+        if not isinstance(description, str) or not description.strip() or len(description) > 256:
+            raise ValueError("description must contain 1-256 characters")
+        def normalize_format(value: list[int] | None, label: str) -> list[int]:
+            if not isinstance(value, list) or len(value) not in {1, 2}:
+                raise ValueError(label + " must be [major] or [major, minor]")
+            if any(type(part) is not int or part < 0 or part > 10000 for part in value):
+                raise ValueError(label + " components must be integers from 0 to 10000")
+            return [value[0], value[1] if len(value) == 2 else 0]
+        if format_mode == "modern":
+            minimum = normalize_format(min_format, "min_format")
+            maximum = normalize_format(max_format, "max_format")
+            if tuple(minimum) > tuple(maximum):
+                raise ValueError("min_format must not be greater than max_format")
+            format_metadata = {"min_format": minimum, "max_format": maximum}
+        else:
+            if type(pack_format) is not int or not 1 <= pack_format <= 10000:
+                raise ValueError("legacy mode requires pack_format from 1 to 10000")
+            if min_format is not None or max_format is not None:
+                raise ValueError("legacy mode does not accept min_format/max_format")
+            format_metadata = {"pack_format": pack_format}
+        path, data = self._load_active()
+        if data["projectType"] != "adventure":
+            raise ValueError("Data Pack export requires an adventure project")
+        tracked: list[tuple[Path, str, int]] = []
+        seen_paths: set[str] = set()
+        total_bytes = 0
+        for rows in data["assets"].values():
+            for asset in rows:
+                properties = asset.get("properties", {})
+                relative = properties.get("file") if isinstance(properties, dict) else None
+                if not isinstance(relative, str):
+                    continue
+                normalized = relative.replace("\\", "/")
+                parts = Path(normalized).parts
+                if Path(normalized).is_absolute() or len(parts) < 4 or parts[0] != "data" or any(part in {"", ".", ".."} for part in parts):
+                    raise ValueError("tracked datapack path is unsafe: " + relative)
+                if normalized in seen_paths:
+                    raise ValueError("duplicate datapack path: " + normalized)
+                seen_paths.add(normalized)
+                file_candidate = path.parent / normalized
+                if file_candidate.is_symlink():
+                    raise ValueError("tracked datapack file must not be a symbolic link: " + normalized)
+                file_path = file_candidate.resolve()
+                if not file_path.is_relative_to(path.parent.resolve()) or not file_path.is_file():
+                    raise ValueError("tracked datapack file is missing or escapes the project: " + normalized)
+                file_size = file_path.stat().st_size
+                total_bytes += file_size
+                if file_size > 64 * 1024 * 1024 or total_bytes > 512 * 1024 * 1024:
+                    raise ValueError("datapack exceeds the 512 MiB total input limit")
+                expected_hash = properties.get("sha256")
+                if expected_hash and _sha256(file_path.read_bytes()) != expected_hash:
+                    raise ValueError("tracked datapack file hash mismatch: " + normalized)
+                tracked.append((file_path, normalized, file_size))
+        exports = path.parent / "exports"
+        exports.mkdir(parents=True, exist_ok=True)
+        safe_version = re.sub(r"[^A-Za-z0-9_.-]+", "_", data["target"]["minecraftVersion"])
+        output = exports / "{}-{}-adventure-datapack.zip".format(data["projectId"], safe_version)
+        if output.exists():
+            raise FileExistsError("datapack export already exists; move or rename the previous archive first")
+        pack_meta = {"pack": {**format_metadata, "description": description.strip()}}
+        fd, temporary = tempfile.mkstemp(prefix=".mms-adventure-pack-", suffix=".zip", dir=exports)
+        os.close(fd)
+        try:
+            with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+                archive.writestr("pack.mcmeta", json.dumps(pack_meta, ensure_ascii=False, indent=2) + "\n")
+                for file_path, archive_name, _size in sorted(tracked, key=lambda item: item[1]):
+                    archive.write(file_path, arcname=archive_name)
+            os.replace(temporary, output)
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+        archive_bytes = output.read_bytes()
+        return {
+            "status": "exported",
+            "projectId": data["projectId"],
+            "projectRevision": data["revision"],
+            "outputPath": self.workspace.relative_path(output),
+            "sha256": _sha256(archive_bytes),
+            "formatMode": format_mode,
+            "formatMetadata": format_metadata,
+            "fileCount": len(tracked) + 1,
+            "assetFileCount": len(tracked),
+            "inputBytes": total_bytes,
+            "archiveBytes": len(archive_bytes),
+            "format": "minecraft-adventure-datapack-zip",
+            "customQuestRuntime": "not_implemented",
+            "note": "This exports imported vanilla datapack resources only; it does not compile custom quest/NPC/dialogue objects into progression code.",
+        }
+
     def instantiate_template(self, template_id: str, prefix: str = "", confirm: bool = False) -> dict[str, Any]:
         if confirm is not True:
             return {"status": "approval_required", "templateId": template_id}
