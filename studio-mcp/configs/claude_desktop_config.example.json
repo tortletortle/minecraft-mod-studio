@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "minecraft-mod-studio": {
+      "command": "<ABSOLUTE_PATH_TO_PYTHON>",
+      "args": [
+        "-B",
+        "<ABSOLUTE_REPOSITORY_PATH>/studio-mcp/server.py",
+        "--workspace-root",
+        "<ABSOLUTE_REPOSITORY_PATH>"
+      ],
+      "env": {
+        "PYTHONUTF8": "1"
+      }
+    }
+  }
+}
