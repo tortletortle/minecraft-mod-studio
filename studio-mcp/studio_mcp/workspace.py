@@ -881,11 +881,50 @@ class ProjectWorkspace:
 
     def generate_project(self, output_path: str) -> dict[str, Any]:
         project_path = self._active_path()
-        output = self.resolve_path(output_path or "build/{}".format(self._read_project(project_path)["project"]["modId"]))
+        project = self._read_project(project_path)
+        requested = output_path or "build/{}".format(project["project"]["modId"])
+        raw_output = Path(requested).expanduser()
+        unresolved = raw_output if raw_output.is_absolute() else self.root / raw_output
+        if unresolved.is_symlink():
+            raise ValueError("output_path must not be a symbolic link")
+        output = self.resolve_path(requested)
         if output.exists() and (not output.is_dir() or any(output.iterdir())):
             raise FileExistsError("output path must be absent or an empty directory; refusing to overwrite")
-        report = generate(project_path, output)
-        return {**report, "output": self.relative_path(output)}
+
+        # Use the same merged compilation as preview, manifests and guarded Gradle builds.
+        # Calling the legacy V0.1 generate() here would omit Project IR domain assets.
+        current_project, compilation, manifest = self._compilation()
+        if current_project["project"]["modId"] != project["project"]["modId"]:
+            raise RuntimeError("active project changed while preparing generation")
+        output.mkdir(parents=True, exist_ok=True)
+        for relative, content in sorted(compilation.files.items()):
+            relative_path = PurePosixPath(relative)
+            if relative_path.is_absolute() or any(part in {"", ".", ".."} for part in relative_path.parts):
+                raise GenerationError("compiler emitted an unsafe output path: " + relative)
+            destination = output.joinpath(*relative_path.parts)
+            resolved_destination = destination.resolve()
+            if not resolved_destination.is_relative_to(output.resolve()):
+                raise GenerationError("compiler output escapes the generated project: " + relative)
+            raw = content if isinstance(content, bytes) else content.encode("utf-8")
+            self._atomic_write(destination, raw)
+
+        # Read every generated file back and compare it to the exact compiler bytes.
+        mismatches = []
+        for relative, content in compilation.files.items():
+            candidate = output.joinpath(*PurePosixPath(relative).parts)
+            expected = content if isinstance(content, bytes) else content.encode("utf-8")
+            if not candidate.is_file() or _sha256(candidate.read_bytes()) != _sha256(expected):
+                mismatches.append(relative)
+        if mismatches:
+            raise RuntimeError("generated project read-back mismatch: " + ", ".join(mismatches[:20]))
+        return {
+            **compilation.report,
+            "status": "GENERATED",
+            "output": self.relative_path(output),
+            "generatedFileCount": len(manifest),
+            "gradleBuild": "NOT_RUN",
+            "gameRuntime": "NOT_RUN",
+        }
 
     def export_diff(self, output_path: str) -> dict[str, Any]:
         _project, compilation, _manifest = self._compilation()
