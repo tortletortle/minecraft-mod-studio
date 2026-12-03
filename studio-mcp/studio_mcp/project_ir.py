@@ -32,7 +32,7 @@ DOMAIN_KINDS = (
     "languages", "fonts", "shaders", "atlases", "item_models", "block_states", "sound_definitions",
 )
 RELATION_TYPES = frozenset(item.value for item in ObjectRelationType)
-IDENTIFIER = re.compile(r"^[a-z][a-z0-9_.-]{1,95}$")
+IDENTIFIER = re.compile(r"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$")
 PROJECT_TYPE_MAP = {
     "mod": ProjectType.MOD_PROJECT,
     "resource_pack": ProjectType.RESOURCE_PROJECT,
@@ -102,6 +102,7 @@ class ProjectIRStore:
         source_project: str,
     ) -> dict[str, Any]:
         target = copy.deepcopy(project["target"])
+        target["loaderVersion"] = target.get("fabricLoaderVersion")
         return {
             "schemaVersion": "1.0.0",
             "projectId": project["project"]["modId"],
@@ -142,7 +143,7 @@ class ProjectIRStore:
             raise ValueError("legacy project.assets.json is not valid UTF-8 JSON") from exc
         if not isinstance(legacy, dict) or legacy.get("schemaVersion") != "1.0.0":
             raise ValueError("unsupported legacy project.assets.json format")
-        if not isinstance(legacy.get("assets"), dict) or not isinstance(legacy.get("relations"), list):
+        if not isinstance(legacy.get("assets"), dict) or not isinstance(legacy.get("relations"), list) or not isinstance(legacy.get("metadata", {}), dict):
             raise ValueError("legacy project.assets.json has an invalid root structure")
         if legacy.get("projectId") != project["project"]["modId"]:
             raise ValueError("legacy domain store projectId does not match the active V0.1 project")
