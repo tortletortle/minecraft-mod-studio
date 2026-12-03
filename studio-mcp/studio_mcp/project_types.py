@@ -611,7 +611,7 @@ class MultiProjectManager:
         destination_relative_path: str,
         confirm: bool = False,
     ) -> dict[str, Any]:
-        """Copy a workspace file into a Resource Pack and register its namespaced asset record."""
+        """Copy a workspace file into a Resource Pack or Adventure data tree and register its asset record."""
         if confirm is not True:
             return {"status": "approval_required", "kind": asset_kind, "objectId": object_id}
         if asset_kind not in ASSET_FILE_RULES:
@@ -621,8 +621,17 @@ class MultiProjectManager:
         if not isinstance(name, str) or not name.strip() or len(name) > 160:
             raise ValueError("name must contain 1-160 characters")
         path, data = self._load_active()
-        if data["projectType"] != "resource_pack":
-            raise ValueError("file import currently targets resource_pack projects only")
+        project_type = data["projectType"]
+        if project_type == "resource_pack":
+            file_rules = ASSET_FILE_RULES
+            expected_root = "assets"
+        elif project_type == "adventure":
+            file_rules = DATAPACK_FILE_RULES
+            expected_root = "data"
+        else:
+            raise ValueError("file import currently targets resource_pack or adventure projects")
+        if asset_kind not in file_rules:
+            raise ValueError("asset_kind is not supported for {} projects".format(project_type))
         source_input = Path(source_path).expanduser()
         source_candidate = source_input if source_input.is_absolute() else self.workspace.root / source_input
         source = self.workspace.resolve_path(source_path, must_exist=True)
@@ -635,14 +644,15 @@ class MultiProjectManager:
         parts = Path(relative).parts
         if Path(relative).is_absolute() or not parts or any(part in {"", ".", ".."} for part in parts):
             raise ValueError("destination_relative_path must be a safe relative path")
-        if len(parts) < 4 or parts[0] != "assets":
-            raise ValueError("resource pack files must use assets/<namespace>/<folder>/<file>")
+        minimum_parts = 5 if file_rules[asset_kind].get("nested") else 4
+        if len(parts) < minimum_parts or parts[0] != expected_root:
+            raise ValueError("{} files must use {}/<namespace>/<folder>/<file>".format(project_type, expected_root))
         namespace = parts[1]
         if not re.fullmatch(r"[a-z0-9_.-]{1,64}", namespace):
-            raise ValueError("resource pack namespace is invalid")
-        rule = ASSET_FILE_RULES[asset_kind]
+            raise ValueError("asset namespace is invalid")
+        rule = file_rules[asset_kind]
         if parts[2] != rule["folder"]:
-            raise ValueError("asset kind {} must be placed under assets/<namespace>/{}".format(asset_kind, rule["folder"]))
+            raise ValueError("asset kind {} must be placed under {}/<namespace>/{}".format(asset_kind, expected_root, rule["folder"]))
         suffix = Path(parts[-1]).suffix.casefold()
         if suffix not in rule["extensions"]:
             raise ValueError("file extension {} is not allowed for {}".format(suffix, asset_kind))
