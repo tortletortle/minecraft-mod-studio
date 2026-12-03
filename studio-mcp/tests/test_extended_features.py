@@ -4,6 +4,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -11,6 +12,7 @@ sys.path.insert(0, str(ROOT / "studio-mcp"))
 
 from studio_mcp.domain_assets import DomainAssetStore
 from studio_mcp.plugins import PluginRegistry
+from studio_mcp.project_types import MultiProjectManager
 from studio_mcp.structure_studio import StructureStudio
 from studio_mcp.workspace import ProjectWorkspace
 
@@ -187,6 +189,64 @@ class StructureStudioTests(ExtendedFeatureFixture):
         plan = self.structures.export_plan("test_dungeon")
         self.assertEqual("ready_for_adapter", plan["status"])
         self.assertEqual("not_implemented", plan["minecraftNbtExport"])
+
+
+class MultiProjectTests(ExtendedFeatureFixture):
+    def setUp(self) -> None:
+        super().setUp()
+        self.projects = MultiProjectManager(self.workspace)
+
+    def create_project(self, project_type: str, project_id: str, loader: str = "vanilla", loader_version: str = "") -> dict:
+        preview = self.projects.create(
+            project_type, project_id, project_id.replace("_", " ").title(), "26.2",
+            loader=loader, loader_version=loader_version, confirm=False,
+        )
+        self.assertEqual("approval_required", preview["status"])
+        return self.projects.create(
+            project_type, project_id, project_id.replace("_", " ").title(), "26.2",
+            loader=loader, loader_version=loader_version, confirm=True,
+        )
+
+    def test_resource_pack_import_and_real_zip_export(self) -> None:
+        created = self.create_project("resource_pack", "test_pack")
+        self.assertEqual("resource_pack", created["project"]["projectType"])
+        source = self.root / "tiny.png"
+        source.write_bytes(b"\\x89PNG\\r\\n\\x1a\\n" + b"test-pixel-data")
+        imported = self.projects.import_asset_file(
+            "textures", "test_texture", "Test Texture", "tiny.png",
+            "assets/testmod/textures/item/test.png", confirm=True,
+        )
+        self.assertEqual("imported", imported["status"])
+        exported = self.projects.export_resource_pack(
+            "Test pack", format_mode="auto", confirm=True,
+        )
+        self.assertEqual("exported", exported["status"])
+        archive = self.root / exported["archive"]
+        self.assertTrue(archive.is_file())
+        with zipfile.ZipFile(archive) as zf:
+            names = set(zf.namelist())
+            self.assertIn("pack.mcmeta", names)
+            self.assertIn("assets/testmod/textures/item/test.png", names)
+
+    def test_modpack_entry_validation_and_provider_export(self) -> None:
+        self.create_project("modpack", "test_modpack", loader="fabric", loader_version="0.18.0")
+        entry = self.projects.add_modpack_entry(
+            "example_mod", "Example Mod", "modrinth",
+            path="mods/example-mod.jar",
+            sha1="a" * 40,
+            sha512="b" * 128,
+            downloads=["https://cdn.modrinth.com/data/example/versions/1/example.jar"],
+            file_size=1024,
+            confirm=True,
+        )
+        self.assertEqual("created", entry["status"])
+        blocked = self.projects.export_modrinth_modpack("test-version", confirm=False)
+        self.assertEqual("approval_required", blocked["status"])
+        exported = self.projects.export_modrinth_modpack("test-version", confirm=True)
+        self.assertEqual("exported", exported["status"])
+        archive = self.root / exported["archive"]
+        with zipfile.ZipFile(archive) as zf:
+            self.assertIn("modrinth.index.json", zf.namelist())
 
 
 if __name__ == "__main__":
