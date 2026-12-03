@@ -154,6 +154,14 @@ class MCPServerTests(unittest.TestCase):
                 self.assertIn(expected, names)
             self.assertFalse(any("not_implemented" in name for name in names))
 
+    def test_server_executes_a_real_tool_call(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = ProjectWorkspace(temp)
+            server = build_server(workspace)
+            result = asyncio.run(server.call_tool("studio_capabilities", {}))
+            self.assertIsNotNone(result)
+            self.assertFalse(getattr(result, "isError", False))
+
 
 if __name__ == "__main__":
     unittest.main()
