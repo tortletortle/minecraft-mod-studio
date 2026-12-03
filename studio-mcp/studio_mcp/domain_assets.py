@@ -20,7 +20,7 @@ DOMAIN_KINDS = (
     "quests", "objectives", "npcs", "dialogues", "locations", "journal_entries",
     "triggers", "conditions", "rewards", "narrative_variables", "configs",
     "functions", "datapacks", "resource_packs", "modpack_entries",
-    "languages", "fonts", "shaders", "atlases",
+    "languages", "fonts", "shaders", "atlases", "item_models", "block_states", "sound_definitions",
 )
 
 RELATION_TYPES = {
