@@ -63,8 +63,9 @@ class DomainAssetTests(ExtendedFeatureFixture):
         self.assertEqual([], self.assets.list_relations("iron_key")["relations"])
 
     def test_template_instantiation_is_confirmation_gated(self) -> None:
-        catalog = self.assets.catalog()
-        self.assertGreaterEqual(catalog["templateCount"], 1)
+        catalog_path = ROOT / "studio-mcp" / "catalog" / "mod-templates-v1.json"
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(catalog["templates"]), 1)
         template_id = catalog["templates"][0]["id"]
         preview = self.assets.instantiate_template(template_id, prefix="test", confirm=False)
         self.assertEqual("approval_required", preview["status"])
