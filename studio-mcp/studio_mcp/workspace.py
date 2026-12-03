@@ -713,6 +713,14 @@ class ProjectWorkspace:
             "model": self.relative_path(model_copy),
             "modelSha256": _sha256(model_bytes),
         }
+        # The multi-domain registry is a versioned project companion file.
+        # Snapshots must preserve it together with the creature source and model.
+        domain_assets = path.parent / "project.assets.json"
+        if domain_assets.is_file():
+            assets_copy = folder / "project.assets.json"
+            shutil.copyfile(domain_assets, assets_copy)
+            manifest["domainAssets"] = self.relative_path(assets_copy)
+            manifest["domainAssetsSha256"] = _sha256(assets_copy.read_bytes())
         self._atomic_write(folder / "snapshot.json", _json_bytes(manifest))
         return {"status": "snapshotted", **manifest}
 
