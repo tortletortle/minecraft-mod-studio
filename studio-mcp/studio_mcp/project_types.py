@@ -817,17 +817,27 @@ class MultiProjectManager:
         """Build a resource-pack ZIP using modern min/max format ranges or legacy pack_format."""
         if confirm is not True:
             return {"status": "approval_required", "formatMode": format_mode}
-        if format_mode not in {"modern", "legacy"}:
-            raise ValueError("format_mode must be modern or legacy")
+        if format_mode not in {"auto", "modern", "legacy"}:
+            raise ValueError("format_mode must be auto, modern or legacy")
         if not isinstance(description, str) or not description.strip() or len(description) > 256:
             raise ValueError("description must contain 1-256 characters")
+        path, data = self._load_active()
+        if data["projectType"] != "resource_pack":
+            raise ValueError("resource pack export requires a resource_pack project")
         def normalize_format(value: list[int] | None, label: str) -> list[int]:
             if not isinstance(value, list) or len(value) not in {1, 2}:
                 raise ValueError(label + " must be [major] or [major, minor]")
             if any(type(part) is not int or part < 0 or part > 10000 for part in value):
                 raise ValueError(label + " components must be integers from 0 to 10000")
             return [value[0], value[1] if len(value) == 2 else 0]
-        if format_mode == "modern":
+        if format_mode == "auto":
+            if pack_format is not None or min_format is not None or max_format is not None:
+                raise ValueError("auto mode does not accept explicit format values")
+            lookup = self.pack_format_lookup(data["target"]["minecraftVersion"])
+            if lookup["status"] != "available":
+                raise ValueError("no exact resource pack format record for {}. Use modern mode with min_format/max_format or legacy mode with pack_format.".format(data["target"]["minecraftVersion"]))
+            format_metadata = lookup["resourcePack"]
+        elif format_mode == "modern":
             minimum = normalize_format(min_format, "min_format")
             maximum = normalize_format(max_format, "max_format")
             if tuple(minimum) > tuple(maximum):
@@ -839,9 +849,6 @@ class MultiProjectManager:
             if min_format is not None or max_format is not None:
                 raise ValueError("legacy mode does not accept min_format/max_format")
             format_metadata = {"pack_format": pack_format}
-        path, data = self._load_active()
-        if data["projectType"] != "resource_pack":
-            raise ValueError("resource pack export requires a resource_pack project")
         tracked: list[tuple[Path, str, int]] = []
         seen_paths: set[str] = set()
         total_bytes = 0
@@ -909,7 +916,7 @@ class MultiProjectManager:
             "inputBytes": total_bytes,
             "archiveBytes": len(archive_bytes),
             "format": "minecraft-resource-pack-zip",
-            "note": "Modern 1.21.9+ and 26.x packs use min_format/max_format. Legacy pack_format is available only when explicitly selected; no format is inferred from the version string.",
+            "note": "Auto mode uses an exact version registry entry when available; modern 1.21.9+/26.x uses min_format/max_format, while older versions require explicit legacy pack_format.",
         }
 
 
@@ -925,17 +932,27 @@ class MultiProjectManager:
         """Build a Data Pack ZIP from tracked vanilla datapack files; custom quest runtime is not compiled."""
         if confirm is not True:
             return {"status": "approval_required", "formatMode": format_mode}
-        if format_mode not in {"modern", "legacy"}:
-            raise ValueError("format_mode must be modern or legacy")
+        if format_mode not in {"auto", "modern", "legacy"}:
+            raise ValueError("format_mode must be auto, modern or legacy")
         if not isinstance(description, str) or not description.strip() or len(description) > 256:
             raise ValueError("description must contain 1-256 characters")
+        path, data = self._load_active()
+        if data["projectType"] != "adventure":
+            raise ValueError("Data Pack export requires an adventure project")
         def normalize_format(value: list[int] | None, label: str) -> list[int]:
             if not isinstance(value, list) or len(value) not in {1, 2}:
                 raise ValueError(label + " must be [major] or [major, minor]")
             if any(type(part) is not int or part < 0 or part > 10000 for part in value):
                 raise ValueError(label + " components must be integers from 0 to 10000")
             return [value[0], value[1] if len(value) == 2 else 0]
-        if format_mode == "modern":
+        if format_mode == "auto":
+            if pack_format is not None or min_format is not None or max_format is not None:
+                raise ValueError("auto mode does not accept explicit format values")
+            lookup = self.pack_format_lookup(data["target"]["minecraftVersion"])
+            if lookup["status"] != "available":
+                raise ValueError("no exact data pack format record for {}. Use modern mode with min_format/max_format or legacy mode with pack_format.".format(data["target"]["minecraftVersion"]))
+            format_metadata = lookup["dataPack"]
+        elif format_mode == "modern":
             minimum = normalize_format(min_format, "min_format")
             maximum = normalize_format(max_format, "max_format")
             if tuple(minimum) > tuple(maximum):
@@ -947,9 +964,6 @@ class MultiProjectManager:
             if min_format is not None or max_format is not None:
                 raise ValueError("legacy mode does not accept min_format/max_format")
             format_metadata = {"pack_format": pack_format}
-        path, data = self._load_active()
-        if data["projectType"] != "adventure":
-            raise ValueError("Data Pack export requires an adventure project")
         tracked: list[tuple[Path, str, int]] = []
         seen_paths: set[str] = set()
         total_bytes = 0
