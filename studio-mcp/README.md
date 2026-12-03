@@ -21,7 +21,7 @@
 | Plugin SDK | 数据型插件安装、权限、启停和依赖管理（不执行插件代码） |
 | 遥测 | 工具调用、耗时、错误、重复调用分析；不保存原始参数值 |
 
-当前注册 104 个工具接口（88 个主服务器工具 + 11 个 Live Debugger + 5 个 God Mode）。完整功能域和状态见 docs/MCP_FULL_FEATURE_SURFACE_ZH.md。
+当前注册 107 个工具接口（91 个主服务器工具 + 11 个 Live Debugger + 5 个 God Mode）。完整功能域和状态见 docs/MCP_FULL_FEATURE_SURFACE_ZH.md。
 
 ## 安装依赖
 
@@ -73,7 +73,7 @@ Claude Desktop：
 - studio_multi_project_template_instantiate：将 21 个资源模板实例化到当前多领域项目。
 - studio_multi_project_snapshot / studio_multi_project_export_plan：快照和导出计划。
 
-项目存储在 projects/<projectId>/studio.project.json，资产数据与关系保存在版本化 manifest 中，实际二进制资源放在 assets/。快照会复制 manifest 与 assets/ 内容，并拒绝跟随符号链接。Resource Pack 已支持将 PNG 纹理、JSON 模型/语言/字体/粒子/图集、OGG 声音和 GLSL 着色器从工作区导入，并按用户明确提供的 pack_format 生成 ZIP。Adventure Data Pack 与 Modpack 导出适配器仍未实现。
+项目存储在 projects/<projectId>/studio.project.json，资产数据与关系保存在版本化 manifest 中，实际二进制资源放在 assets/。快照会复制 manifest 与 assets/ 内容，并拒绝跟随符号链接。Resource Pack 已支持将 PNG 纹理、JSON 模型/语言/字体/粒子/图集、OGG 声音和 GLSL 着色器从工作区导入，并按用户明确提供的 pack_format 生成 ZIP。Adventure Data Pack 与 Modpack 已支持基于完整 provider 元数据导出 Modrinth .mrpack 和 CurseForge manifest ZIP。
 
 ## 多领域对象存储
 
@@ -86,7 +86,7 @@ Claude Desktop：
 
 快照会同时复制 V0.1 项目 JSON、Blockbench 模型和 project.assets.json。扩展对象与现有 creature.json 并存；它们尚未全部接入当前 Fabric compiler。
 
-## Resource Pack 与 Adventure 文件导入/导出
+## Resource Pack、Adventure 与 Modpack 文件导入/导出
 
 先用 studio_multi_project_asset_import_file 导入文件。Resource Pack 路径必须符合 assets/<namespace>/<folder>/<file>；Adventure Data Pack 路径必须符合 data/<namespace>/<folder>/<file>（tags 还需分类子目录），并与资源类型和扩展名匹配。导入文件会记录 SHA-256；导出前会校验文件存在性、路径边界和哈希。Resource Pack 使用 studio_multi_project_resource_pack_export；Adventure 使用 studio_multi_project_adventure_datapack_export。Minecraft 1.21.9+ / 26.x 提供 min_format/max_format，旧版本使用 pack_format。MMS 不会根据 Minecraft 版本字符串猜测 pack_format。
 
