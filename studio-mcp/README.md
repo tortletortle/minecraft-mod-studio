@@ -88,7 +88,7 @@ Claude Desktop：
 
 ## Resource Pack 文件导入与导出
 
-先用 studio_multi_project_asset_import_file 导入文件，目标路径必须符合 assets/<namespace>/<folder>/<file>，并与资源类型和扩展名匹配。导入文件会记录 SHA-256；导出前会校验文件存在性、路径边界和哈希。随后调用 studio_multi_project_resource_pack_export，明确提供目标版本对应的 pack_format 和描述，即可生成 ZIP。MMS 不会根据 Minecraft 版本字符串猜测 pack_format。
+先用 studio_multi_project_asset_import_file 导入文件，目标路径必须符合 assets/<namespace>/<folder>/<file>，并与资源类型和扩展名匹配。导入文件会记录 SHA-256；导出前会校验文件存在性、路径边界和哈希。随后调用 studio_multi_project_resource_pack_export，明确提供目标版本对应的 min_format/max_format（现代格式）或 pack_format（旧格式）以及描述，即可生成 ZIP。MMS 不会根据 Minecraft 版本字符串猜测 pack_format。
 
 ## Structure Studio 与 Plugin SDK
 
