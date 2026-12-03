@@ -16,11 +16,13 @@
   "properties": {
     "objectId": {
       "$ref": "#/$defs/objectId",
-      "pattern": "^[a-z][a-z0-9_.-]{1,95}$"
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+      "maxLength": 96
     },
     "projectId": {
       "$ref": "#/$defs/objectId",
-      "pattern": "^[a-z][a-z0-9_.-]{1,95}$"
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+      "maxLength": 96
     },
     "kind": {
       "$ref": "#/$defs/identifier"
@@ -82,7 +84,8 @@
   "$defs": {
     "objectId": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+      "maxLength": 96
     },
     "identifier": {
       "type": "string",
