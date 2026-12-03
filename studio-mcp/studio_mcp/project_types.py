@@ -21,7 +21,7 @@ PROJECT_TYPES: dict[str, dict[str, Any]] = {
     "resource_pack": {
         "displayName": "Resource Pack",
         "description": "Textures, models, sounds, language, fonts, shaders, atlases and client-side assets.",
-        "preferredDomains": ["textures", "models", "sounds", "particles", "languages", "fonts", "shaders", "atlases", "tags", "functions", "resource_packs"],
+        "preferredDomains": ["textures", "models", "sounds", "particles", "languages", "fonts", "shaders", "atlases", "item_models", "block_states", "sound_definitions", "tags", "functions", "resource_packs"],
         "exportTargets": ["minecraft_resource_pack_zip"],
     },
     "adventure": {
@@ -48,6 +48,9 @@ ASSET_FILE_RULES: dict[str, dict[str, Any]] = {
     "fonts": {"folder": "font", "extensions": {".json"}},
     "shaders": {"folder": "shaders", "extensions": {".fsh", ".vsh", ".glsl"}},
     "atlases": {"folder": "atlases", "extensions": {".json"}},
+    "item_models": {"folder": "items", "extensions": {".json"}},
+    "block_states": {"folder": "blockstates", "extensions": {".json"}},
+    "sound_definitions": {"filename": "sounds.json", "extensions": {".json"}, "root_file": True},
 }
 
 DATAPACK_FILE_RULES: dict[str, dict[str, Any]] = {
@@ -711,14 +714,17 @@ class MultiProjectManager:
             if suffix == ".jar" or "/mods/" in "/" + relative:
                 raise ValueError("mod JARs must be represented as provider entries, not bundled through the override importer")
         else:
-            minimum_parts = 5 if file_rules[asset_kind].get("nested") else 4
+            rule = file_rules[asset_kind]
+            minimum_parts = 3 if rule.get("root_file") else 5 if rule.get("nested") else 4
             if len(parts) < minimum_parts or parts[0] != expected_root:
                 raise ValueError("{} files must use {}/<namespace>/<folder>/<file>".format(project_type, expected_root))
             namespace = parts[1]
             if not re.fullmatch(r"[a-z0-9_.-]{1,64}", namespace):
                 raise ValueError("asset namespace is invalid")
-            rule = file_rules[asset_kind]
-            if parts[2] != rule["folder"]:
+            if rule.get("root_file"):
+                if len(parts) != 3 or parts[2] != rule["filename"]:
+                    raise ValueError("asset kind {} must be placed at {}/<namespace>/{}".format(asset_kind, expected_root, rule["filename"]))
+            elif parts[2] != rule["folder"]:
                 raise ValueError("asset kind {} must be placed under {}/<namespace>/{}".format(asset_kind, expected_root, rule["folder"]))
             suffix = Path(parts[-1]).suffix.casefold()
             if suffix not in rule["extensions"]:
@@ -812,8 +818,11 @@ class MultiProjectManager:
                     continue
                 normalized = relative.replace("\\", "/")
                 parts = Path(normalized).parts
-                if Path(normalized).is_absolute() or len(parts) < 4 or parts[0] != "assets" or any(part in {"", ".", ".."} for part in parts):
+                min_parts = 3 if kind == "sound_definitions" else 4
+                if Path(normalized).is_absolute() or len(parts) < min_parts or parts[0] != "assets" or any(part in {"", ".", ".."} for part in parts):
                     raise ValueError("tracked resource path is unsafe: " + relative)
+                if kind == "sound_definitions" and (len(parts) != 3 or parts[2] != "sounds.json"):
+                    raise ValueError("sound definitions must use assets/<namespace>/sounds.json")
                 if normalized in seen_paths:
                     raise ValueError("duplicate resource pack path: " + normalized)
                 seen_paths.add(normalized)
