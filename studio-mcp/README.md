@@ -57,7 +57,7 @@ Claude Desktop：
 2. Fabric 生物模组项目使用 studio_workspace_list_projects 和 studio_project_open。
 3. Resource Pack、Adventure、Modpack 使用 studio_multi_project_list / studio_multi_project_open。
 4. 用 studio_project_validate / studio_model_inspect 检查项目。
-5. 用 studio_domain_catalog 查看 35 类领域对象。
+5. 用 studio_domain_catalog 查看 42 类领域对象。
 6. 用 studio_template_list 或 studio_ai_template_list 查找模板。
 7. 写操作先预览；明确确认后再调用带 confirm=true 的工具。
 8. 构建前检查生成文件差异，再明确授权 Gradle build。
@@ -79,7 +79,7 @@ Claude Desktop：
 
 当前扩展对象保存在活动 V0.1 项目旁的 project.assets.json，包含：
 - schemaVersion、projectId、projectType、Revision；
-- 35 个对象集合；
+- 42 个对象集合；
 - 稳定 object ID、对象 Revision、来源和时间戳；
 - 显式对象关系和依赖图；
 - 模板实例化来源。
@@ -108,7 +108,7 @@ Plugin SDK 采用数据型 manifest：插件默认禁用，权限必须显式从
 
 ## 重要的后端边界
 
-- 35 类项目对象可保存和维护，不代表每一类都已经生成 Fabric 代码。
+- 42 类项目对象可保存和维护，不代表每一类都已经生成 Fabric 代码。
 - 当前 V0.1 compiler 的实际生成范围仍以 creature 项目为主。
 - 21 个模组模板保留原始 supportLevel；原模板标记 source_generated 不代表已迁入 V0.1 compiler。
 - AI 模板的能力发现不授予权限。
