@@ -2,13 +2,14 @@
 
 > 开发基线：feature/studio-mcp-v0.2
 > 产品主线：V0.1 / Java / Fabric / Minecraft 26.2
-> 本文区分“可编辑项目数据”“实际后端生成”“运行时能力”，不把工具注册等同于产品验收。当前 MCP 注册 83 个工具接口。
+> 本文区分“可编辑项目数据”“实际后端生成”“运行时能力”，不把工具注册等同于产品验收。当前 MCP 注册 101 个工具接口（85 个主服务器工具、11 个 Live Debugger、5 个 God Mode）。
 
 ## 1. 当前实现的功能面
 
 | 功能面 | 当前代码入口 | 当前覆盖 |
 |---|---|---|
 | 项目与内核 | studio-mcp/studio_mcp/workspace.py、studio-kernel/ | V0.1 项目创建/打开/关闭/校验/快照；ProjectPatch 预览、审批、应用、读回 |
+| 多项目类型 | studio_mcp/project_types.py | Resource Pack、Adventure、Modpack 独立创建/打开/关闭/校验/快照；35 类对象 CRUD、关系、依赖图、模板实例化和导出计划 |
 | 多领域对象 | studio_mcp/domain_assets.py | 35 类对象集合、稳定 ID、对象 Revision、关系、依赖图、持久化 |
 | 模组资源模板 | catalog/mod-templates-v1.json | 从历史 PR #24 接入 21 个双语模板 |
 | AI 工作流模板 | catalog/ai-templates-v1.json、studio_mcp/ai_templates.py | 从历史 PR #21 接入 7 个工作流模板、双语路由、类型化输入绑定、能力检查 |
@@ -21,7 +22,18 @@
 | Plugin SDK | studio_mcp/plugins.py | 数据型插件清单、依赖、权限校验、启停/卸载；不执行插件代码 |
 | 配置 | studio-mcp/configure.py | Cursor、Codex、Claude Desktop；可选 Fabric Companion 连接文件 |
 
-## 2. 35 类项目对象
+## 2. 多项目类型生命周期
+
+Resource Pack、Adventure、Modpack 现有独立项目 manifest，不再要求伪装成 V0.1 creature 项目。项目文件位于 projects/<projectId>/studio.project.json，manifest 内保存 35 类领域对象集合、显式关系、项目 Revision 和目标版本；实际资源文件放在 assets/。支持项目创建、发现、打开、关闭、元信息、结构校验、快照、导出计划、资产 CRUD、关系维护、依赖图和 21 个资源模板实例化。
+
+三个项目类型的职责：
+- Resource Pack：纹理、模型、声音、粒子、标签和客户端资源。
+- Adventure：任务、目标、NPC、对话、地点、日志、触发器、条件、奖励和叙事变量。
+- Modpack：模组条目、版本/加载器配置、配置文件、资源包和数据包集合。
+
+导出计划会报告目标格式，但当前 Resource Pack ZIP、Adventure Data Pack 和 Modrinth/CurseForge Modpack 适配器仍标记为 not_implemented。快照复制 manifest 与 assets/，不跟随符号链接。
+
+## 3. 35 类项目对象
 
 items, blocks, entities, mobs, recipes, textures, models, animations, sounds, particles,
 tags, loot_tables, advancements, effects, mechanics, behaviors, state_machines, guis,
@@ -31,7 +43,7 @@ resource_packs, modpack_entries
 
 这些对象通过 project.assets.json 作为 V0.1 项目的版本化扩展数据保存，支持通用 CRUD、显式关系、模板实例化和 Revision 检查。V0.1 creature.json 仍是当前 Fabric 生物编译器的权威输入；扩展对象目前不会被自动转成 Java/资源文件。
 
-## 3. 模板层
+## 4. 模板层
 
 ### 模组资源模板（21）
 
@@ -52,7 +64,7 @@ resource_packs, modpack_entries
 
 AI 模板与资源模板是两个独立目录：前者规定任务工作流、能力要求和结果契约；后者创建项目资源对象。
 
-## 4. Live Game Debugger 工具
+## 5. Live Game Debugger 工具
 
 当前 MCP 暴露 11 个类型化工具：
 
@@ -70,7 +82,7 @@ AI 模板与资源模板是两个独立目录：前者规定任务工作流、�
 
 写操作有确认门；移动限制 1–40 tick；属性仅允许 max_health、attack_damage、movement_speed 且各有范围限制。连接文件不存在时返回 runtime_unavailable。必须由兼容的 Fabric Companion 提供对应能力；仅注册工具不代表游戏内验收通过。
 
-## 5. AI God Mode 工具
+## 6. AI God Mode 工具
 
 - mms_search_commands：对实时命令目录进行可解释的中英文检索。
 - mms_plan_command_task：检索候选并检查 Brigadier 用法。
@@ -80,7 +92,7 @@ AI 模板与资源模板是两个独立目录：前者规定任务工作流、�
 
 没有通用命令执行工具。未知命令默认拒绝；模组 manifest 仅作为不可信描述数据；检索分数不是概率；语法检查不是副作用证明；计划不模拟世界状态。
 
-## 6. 后端能力边界
+## 7. 后端能力边界
 
 | 领域 | 项目数据 | 当前 V0.1 Fabric 生成器 |
 |---|---|---|
@@ -97,7 +109,7 @@ AI 模板与资源模板是两个独立目录：前者规定任务工作流、�
 
 “可编辑”表示可在项目扩展数据中保存、查询和维护；不表示能生成目标格式或在游戏中运行。
 
-## 7. 当前待接入的主要工程模块
+## 8. 当前待接入的主要工程模块
 
 1. 将 35 类对象逐步纳入统一 Project IR / Studio Kernel 对象注册表，而不长期依赖 sidecar。
 2. 建立每个领域的 JSON Schema、引用校验、字段范围和迁移规则。
@@ -107,12 +119,12 @@ AI 模板与资源模板是两个独立目录：前者规定任务工作流、�
 6. 接入 Structure Studio、插件 SDK、资源库、UI Workbench 和发布工作流。
 7. 为 ResourceProject、AdventureProject、ModpackProject 建立真正的项目创建、打开、保存和导出生命周期。
 
-## 8. Structure Studio 与 Plugin SDK
+## 9. Structure Studio 与 Plugin SDK
 
 Structure Studio 当前支持最多 128×128×128 尺寸边界、256 项方块调色板、65,536 个体素、房间节点和连接关系；支持对象级 Revision 检查、结构校验和中性格式导出计划。Minecraft NBT / Data Pack 实际导出尚未接入。
 
 Plugin SDK 当前是数据型扩展协议：插件 manifest 声明领域、能力、依赖和权限；安装后默认禁用；只有 allowlist 中的权限可被显式授予；禁用会清空授权；卸载前检查依赖。插件代码加载与执行明确关闭。
 
-## 9. 开发与验证约定
+## 10. 开发与验证约定
 
 用户负责在本地环境进行最终集成测试。本阶段先完成接口、数据模型、模块和配置，不因尚未具备完整测试环境而删减功能域。代码中必须保留明确状态：available、runtime_unavailable、unsupported、not_implemented、not_tested 等；禁止把未接入后端的对象描述成已生成或已运行。
