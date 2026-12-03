@@ -209,7 +209,7 @@ class MultiProjectTests(ExtendedFeatureFixture):
 
     def test_resource_pack_import_and_real_zip_export(self) -> None:
         created = self.create_project("resource_pack", "test_pack")
-        self.assertEqual("resource_pack", created["project"]["projectType"])
+        self.assertEqual("resource_pack", created["projectType"])
         source = self.root / "tiny.png"
         source.write_bytes(b"\\x89PNG\\r\\n\\x1a\\n" + b"test-pixel-data")
         imported = self.projects.import_asset_file(
