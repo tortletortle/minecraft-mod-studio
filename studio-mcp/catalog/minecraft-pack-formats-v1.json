@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "1.0.0",
+  "edition": "java",
+  "note": "Exact released-version pack metadata. For other versions, read resource_pack_version/resource_pack_version_minor and data_pack_version/data_pack_version_minor from the target Minecraft client version.json.",
+  "versions": {
+    "26.2": {
+      "resourcePack": {
+        "min_format": [
+          88,
+          0
+        ],
+        "max_format": [
+          88,
+          0
+        ]
+      },
+      "dataPack": {
+        "min_format": [
+          107,
+          1
+        ],
+        "max_format": [
+          107,
+          1
+        ]
+      }
+    }
+  },
+  "sources": [
+    "https://minecraft.wiki/w/Pack_version",
+    "https://minecraft.wiki/w/Pack.mcmeta"
+  ]
+}

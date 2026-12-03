@@ -20,6 +20,7 @@ from .models import (
     ObjectSource,
     ObjectSourceType,
     ProjectObject,
+    ProjectIR,
     ProjectType,
 )
 from .validation import (
@@ -44,7 +45,7 @@ def object_source_to_dict(source: ObjectSource) -> dict:
 
 
 def project_object_to_dict(obj: ProjectObject) -> dict:
-    return {
+    result = {
         "objectId": obj.object_id,
         "projectId": obj.project_id,
         "kind": obj.kind,
@@ -52,7 +53,13 @@ def project_object_to_dict(obj: ProjectObject) -> dict:
         "objectRevision": obj.object_revision,
         "source": object_source_to_dict(obj.source),
         "localizedName": dict(obj.localized_name),
+        "properties": dict(obj.properties),
     }
+    if obj.created_at is not None:
+        result["createdAt"] = obj.created_at
+    if obj.updated_at is not None:
+        result["updatedAt"] = obj.updated_at
+    return result
 
 
 def object_relation_to_dict(relation: ObjectRelation) -> dict:
@@ -163,6 +170,9 @@ def project_object_from_dict(payload: dict) -> ProjectObject:
         object_revision=payload["objectRevision"],
         source=_source_from_dict(payload["source"]),
         localized_name=dict(payload["localizedName"]),
+        properties=dict(payload.get("properties", {})),
+        created_at=payload.get("createdAt"),
+        updated_at=payload.get("updatedAt"),
     )
 
 

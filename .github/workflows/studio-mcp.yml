@@ -1,0 +1,57 @@
+name: Studio MCP
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "studio-mcp/**"
+      - ".cursor/mcp.example.json"
+      - ".codex/config.toml.example"
+      - ".github/workflows/studio-mcp.yml"
+      - "v0.1/**"
+      - "studio-kernel/**"
+  push:
+    branches: [main]
+    paths:
+      - "studio-mcp/**"
+      - ".cursor/mcp.example.json"
+      - ".codex/config.toml.example"
+      - ".github/workflows/studio-mcp.yml"
+      - "v0.1/**"
+      - "studio-kernel/**"
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install product and MCP dependencies
+        run: python -m pip install -r v0.1/requirements.txt -r studio-mcp/requirements.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.5.1"
+      - name: Compile MCP source and tests
+        run: python -m compileall -q studio-mcp
+      - name: Run MCP workspace and protocol tests
+        env:
+          PYTHONPATH: studio-mcp
+        run: python -m unittest discover -s studio-mcp/tests -v
+      - name: Verify Cursor config generation
+        run: |
+          python studio-mcp/configure.py --client cursor --config-path "$RUNNER_TEMP/cursor-mcp.json"
+          python -c "import json, pathlib; p=json.loads(pathlib.Path('$RUNNER_TEMP/cursor-mcp.json').read_text()); assert 'minecraft-mod-studio' in p['mcpServers']"
+      - name: Verify Codex config generation
+        run: |
+          python studio-mcp/configure.py --client codex --config-path "$RUNNER_TEMP/codex-config.toml"
+          grep -q '\[mcp_servers.minecraft_mod_studio\]' "$RUNNER_TEMP/codex-config.toml"

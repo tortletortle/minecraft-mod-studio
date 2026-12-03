@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "1.0.0",
+  "versions": {
+    "26.2": {
+      "dataVersion": 4903,
+      "source": "https://minecraft.wiki/w/Data_version"
+    }
+  },
+  "sources": [
+    "https://minecraft.wiki/w/Data_version",
+    "https://github.com/mj41/mc26-data"
+  ]
+}

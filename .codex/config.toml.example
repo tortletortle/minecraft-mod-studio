@@ -1,0 +1,13 @@
+[mcp_servers.minecraft_mod_studio]
+command = "<ABSOLUTE_PATH_TO_PYTHON>"
+args = [
+  "-B",
+  "<ABSOLUTE_REPOSITORY_PATH>/studio-mcp/server.py",
+  "--workspace-root",
+  "<ABSOLUTE_REPOSITORY_PATH>",
+]
+cwd = "<ABSOLUTE_REPOSITORY_PATH>"
+startup_timeout_sec = 20
+tool_timeout_sec = 180
+enabled = true
+default_tools_approval_mode = "writes"

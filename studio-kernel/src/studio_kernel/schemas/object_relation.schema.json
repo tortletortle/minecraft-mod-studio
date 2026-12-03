@@ -4,19 +4,48 @@
   "title": "Studio Object Relation",
   "type": "object",
   "additionalProperties": false,
-  "required": ["sourceObjectId", "targetObjectId", "relationType"],
+  "required": [
+    "sourceObjectId",
+    "targetObjectId",
+    "relationType"
+  ],
   "properties": {
     "sourceObjectId": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+      "pattern": "^[a-z][a-z0-9_.-]{1,95}$"
     },
     "targetObjectId": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+      "pattern": "^[a-z][a-z0-9_.-]{1,95}$"
     },
     "relationType": {
       "type": "string",
-      "enum": ["owns", "references", "depends_on", "derived_from", "overrides", "implements", "located_at"]
+      "enum": [
+        "owns",
+        "references",
+        "depends_on",
+        "derived_from",
+        "overrides",
+        "implements",
+        "located_at",
+        "drop_item",
+        "recipe_input",
+        "recipe_output",
+        "quest_target",
+        "quest_reward",
+        "quest_objective",
+        "npc_dialogue",
+        "uses_model",
+        "uses_texture",
+        "uses_animation",
+        "uses_sound",
+        "uses_behavior",
+        "uses_mechanic",
+        "contains",
+        "item_effect_link",
+        "item_recipe",
+        "item_gui_link"
+      ]
     }
   }
 }
