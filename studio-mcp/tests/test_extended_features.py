@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "studio-mcp"))
 
 from studio_mcp.domain_assets import DomainAssetStore
 from studio_mcp.plugins import PluginRegistry
+from studio_mcp.project_ir import ProjectIRStore
 from studio_mcp.project_types import MultiProjectManager
 from studio_mcp.structure_studio import StructureStudio
 from studio_mcp.workspace import ProjectWorkspace
@@ -65,6 +66,16 @@ class DomainAssetTests(ExtendedFeatureFixture):
         self.assertEqual("migrated", applied["status"])
         self.assertEqual([], self.assets.list_relations("iron_key")["relations"])
 
+        manifest_path = self.root / "projects" / "testmod" / "studio.project.json"
+        self.assertTrue(manifest_path.is_file())
+        self.assertFalse((manifest_path.parent / "project.assets.json").exists())
+        manifest = ProjectIRStore.load_manifest(manifest_path, self.root)
+        ir = ProjectIRStore.to_ir(manifest)
+        self.assertEqual("testmod", ir.project_id)
+        self.assertEqual("ModProject", ir.project_type.value)
+        self.assertEqual(2, len(ir.object_registry.objects))
+        self.assertEqual([], list(ir.object_registry.relations))
+
     def test_template_instantiation_is_confirmation_gated(self) -> None:
         catalog_path = ROOT / "studio-mcp" / "catalog" / "mod-templates-v1.json"
         catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
@@ -76,6 +87,26 @@ class DomainAssetTests(ExtendedFeatureFixture):
         self.assertEqual("instantiated", result["status"])
         self.assertTrue(result["createdAssets"])
         self.assertEqual("not_claimed", result["runtimeGeneration"])
+
+
+    def test_legacy_sidecar_is_migrated_to_canonical_project_ir(self) -> None:
+        legacy = self.assets._empty()
+        legacy.pop("name")
+        legacy.pop("description")
+        legacy.pop("target")
+        legacy["sourceProject"] = "projects/testmod/creature.json"
+        legacy["revision"] = 4
+        legacy_path = self.root / "projects" / "testmod" / "project.assets.json"
+        legacy_path.write_text(json.dumps(legacy), encoding="utf-8")
+
+        loaded = self.assets._load()
+        self.assertEqual("mod", loaded["projectType"])
+        self.assertEqual(5, loaded["revision"])
+        self.assertTrue((legacy_path.parent / "studio.project.json").is_file())
+        self.assertFalse(legacy_path.exists())
+        migration_snapshot = legacy_path.parent / "snapshots" / "project.assets.v1.migrated.json"
+        self.assertTrue(migration_snapshot.is_file())
+        self.assertEqual("testmod", ProjectIRStore.to_ir(loaded).project_id)
 
 
 class PluginRegistryTests(ExtendedFeatureFixture):
