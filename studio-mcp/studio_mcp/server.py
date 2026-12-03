@@ -115,6 +115,7 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
             "structureStudio": {"mode": "voxel_and_room_graph_data", "minecraftNbtExport": "not_implemented"},
             "multiProjectTools": ["studio_project_type_catalog", "studio_multi_project_list", "studio_multi_project_create", "studio_multi_project_open", "studio_multi_project_close", "studio_multi_project_info", "studio_multi_project_validate", "studio_multi_project_snapshot", "studio_multi_project_export_plan", "studio_multi_project_asset_list", "studio_multi_project_asset_get", "studio_multi_project_asset_create", "studio_multi_project_asset_update", "studio_multi_project_asset_delete", "studio_multi_project_relation_add", "studio_multi_project_relation_list", "studio_multi_project_dependency_graph", "studio_multi_project_template_instantiate", "studio_multi_project_asset_import_file", "studio_multi_project_resource_pack_export"],
             "resourcePackFileRules": {"textures": "PNG", "models": "JSON", "sounds": "OGG", "particles": "JSON", "languages": "JSON", "fonts": "JSON", "shaders": "FSH/VSH/GLSL", "atlases": "JSON"},
+            "resourcePackFormatMetadata": {"modern": ["min_format", "max_format"], "legacy": ["pack_format"]},
             "registeredToolCount": len(tool_catalog),
             "runtimeConnection": "Optional --connection-file points to the local authenticated Fabric Companion descriptor. Runtime tools return runtime_unavailable without it.",
             "runtimeGenerationBoundary": "The domain asset registry supports typed project data, relations and templates. Runtime generation remains available only where a backend explicitly implements it; the V0.1 compiler currently generates its creature pipeline.",
@@ -853,12 +854,15 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
 
     @register("project_types", build_action)
     def studio_multi_project_resource_pack_export(
-        pack_format: Annotated[int, Field(ge=1, le=10000)],
         description: Annotated[str, Field(min_length=1, max_length=256)],
+        format_mode: str = "modern",
+        pack_format: Annotated[int, Field(ge=1, le=10000)] | None = None,
+        min_format: list[int] | None = None,
+        max_format: list[int] | None = None,
         confirm: StrictBool = False,
     ) -> dict[str, Any]:
-        """Build a real Resource Pack ZIP from tracked files; pack_format must be supplied explicitly."""
-        return multi_projects.export_resource_pack(pack_format, description, confirm)
+        """Build a real Resource Pack ZIP; modern 1.21.9+/26.x uses min_format/max_format, older versions use legacy pack_format."""
+        return multi_projects.export_resource_pack(description, format_mode, pack_format, min_format, max_format, confirm)
 
     @register("project_types", build_action)
     def studio_multi_project_template_instantiate(
