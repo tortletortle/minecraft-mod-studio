@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
 
 from creature_studio.blockbench import export_bbmodel, import_bbmodel
-from creature_studio.compiler import compile_project
+from creature_studio.compiler import CompilationResult, GenerationError, compile_project
 from creature_studio.core.archive import read_archive
 from creature_studio.generator import generate
 from creature_studio.schema import validate_project
@@ -33,6 +33,8 @@ from studio_kernel.project_patch import (
 )
 
 from . import REPO_ROOT
+from .domain_assets import DomainAssetStore
+from .domain_generator import generate_domain_assets
 
 
 _EXCLUDED_DIRS = {
@@ -811,8 +813,58 @@ class ProjectWorkspace:
     def _compilation(self):
         _path, project, model_path, model_bytes, model = self._load_active()
         compilation = compile_project(project, model, model_bytes)
+        project_ir = DomainAssetStore(self)._load()
+        domain_result = generate_domain_assets(project, project_ir)
+        files = dict(compilation.files)
+
+        language_path = "src/main/resources/assets/{}/lang/en_us.json".format(project["project"]["modId"])
+        for relative, content in domain_result["files"].items():
+            if relative == language_path and relative in files:
+                base_language = files[relative]
+                base_data = json.loads(base_language.decode("utf-8") if isinstance(base_language, bytes) else base_language)
+                domain_data = json.loads(content)
+                if not isinstance(base_data, dict) or not isinstance(domain_data, dict):
+                    raise GenerationError("generated language resources must be JSON objects")
+                files[relative] = json.dumps({**base_data, **domain_data}, ensure_ascii=False, indent=2) + "\n"
+            elif relative in files and files[relative] != content:
+                raise GenerationError("domain generator would overwrite an existing generated file: " + relative)
+            else:
+                files[relative] = content
+
+        domain_java = "src/main/java/com/example/{}/ModDomainContent.java".format(project["project"]["modId"])
+        if domain_java in files:
+            main_path = "src/main/java/com/example/{}/ModMain.java".format(project["project"]["modId"])
+            main_source = files.get(main_path)
+            if not isinstance(main_source, str) or "ModItems.initialize();" not in main_source:
+                raise GenerationError("cannot attach domain registrations to the V0.1 ModMain entrypoint")
+            if "ModDomainContent.initialize();" not in main_source:
+                files[main_path] = main_source.replace(
+                    "ModItems.initialize();",
+                    "ModItems.initialize();\n        ModDomainContent.initialize();",
+                    1,
+                )
+
+        # Rebuild the generated-file manifest after merging domain sources and native data resources.
+        files.pop("studio-build-manifest.json", None)
+        build_manifest = {
+            "schemaVersion": 1,
+            "modId": project["project"]["modId"],
+            "files": {
+                relative: {
+                    "bytes": len(content if isinstance(content, bytes) else content.encode("utf-8")),
+                    "sha256": _sha256(content if isinstance(content, bytes) else content.encode("utf-8")),
+                }
+                for relative, content in sorted(files.items())
+            },
+        }
+        files["studio-build-manifest.json"] = json.dumps(build_manifest, ensure_ascii=False, indent=2) + "\n"
+
+        report = dict(compilation.report)
+        report["fileCount"] = len(files)
+        report["domainGeneration"] = domain_result["report"]
+        compilation = CompilationResult(files=files, report=report)
         manifest = []
-        for relative, content in sorted(compilation.files.items()):
+        for relative, content in sorted(files.items()):
             raw = content if isinstance(content, bytes) else content.encode("utf-8")
             manifest.append({"path": relative, "bytes": len(raw), "sha256": _sha256(raw)})
         return project, compilation, manifest
