@@ -71,6 +71,30 @@ MAX_ASSETS = 10000
 MAX_RELATIONS = 50000
 
 
+
+def _safe_instance_path(value: str) -> str:
+    if not isinstance(value, str) or not value or "\\" in value or value.startswith("/"):
+        raise ValueError("modpack file path must be a safe relative POSIX path")
+    parts = value.split("/")
+    if any(part in {"", ".", ".."} for part in parts) or re.match(r"^[A-Za-z]:", value):
+        raise ValueError("modpack file path must not contain traversal or drive prefixes")
+    return "/".join(parts)
+
+
+def _validate_modrinth_downloads(downloads: Any) -> list[str]:
+    if not isinstance(downloads, list) or not downloads:
+        raise ValueError("Modrinth entries require at least one HTTPS download URL")
+    normalized = []
+    for url in downloads:
+        if not isinstance(url, str) or len(url) > 2048:
+            raise ValueError("download URLs must be strings up to 2048 characters")
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or parsed.hostname not in MODRINTH_DOWNLOAD_HOSTS or parsed.username or parsed.password:
+            raise ValueError("Modrinth downloads must use HTTPS on an allowed host")
+        normalized.append(url)
+    return normalized
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -938,6 +962,265 @@ class MultiProjectManager:
             "format": "minecraft-adventure-datapack-zip",
             "customQuestRuntime": "not_implemented",
             "note": "This exports imported vanilla datapack resources only; it does not compile custom quest/NPC/dialogue objects into progression code.",
+        }
+
+
+    def add_modpack_entry(
+        self,
+        object_id: str,
+        name: str,
+        provider: str,
+        path: str = "",
+        sha1: str = "",
+        sha512: str = "",
+        downloads: list[str] | None = None,
+        file_size: int = 0,
+        curseforge_project_id: int | None = None,
+        curseforge_file_id: int | None = None,
+        required: bool = True,
+        client: str = "required",
+        server: str = "required",
+        confirm: bool = False,
+    ) -> dict[str, Any]:
+        if confirm is not True:
+            return {"status": "approval_required", "objectId": object_id, "provider": provider}
+        if provider not in {"modrinth", "curseforge", "both"}:
+            raise ValueError("provider must be modrinth, curseforge or both")
+        path_value = _safe_instance_path(path) if provider in {"modrinth", "both"} else ""
+        properties: dict[str, Any] = {"providers": ["modrinth", "curseforge"] if provider == "both" else [provider]}
+        if provider in {"modrinth", "both"}:
+            if not re.fullmatch(r"[0-9a-fA-F]{40}", sha1):
+                raise ValueError("Modrinth entries require a 40-character SHA-1")
+            if not re.fullmatch(r"[0-9a-fA-F]{128}", sha512):
+                raise ValueError("Modrinth entries require a 128-character SHA-512")
+            if type(file_size) is not int or file_size < 1:
+                raise ValueError("Modrinth entries require a positive file_size")
+            if client not in MODRINTH_ENV_VALUES or server not in MODRINTH_ENV_VALUES:
+                raise ValueError("client/server environment must be required, optional or unsupported")
+            properties.update({
+                "path": path_value,
+                "hashes": {"sha1": sha1.lower(), "sha512": sha512.lower()},
+                "downloads": _validate_modrinth_downloads(downloads),
+                "fileSize": file_size,
+                "env": {"client": client, "server": server},
+            })
+        if provider in {"curseforge", "both"}:
+            if type(curseforge_project_id) is not int or curseforge_project_id < 1:
+                raise ValueError("CurseForge entries require a positive curseforge_project_id")
+            if type(curseforge_file_id) is not int or curseforge_file_id < 1:
+                raise ValueError("CurseForge entries require a positive curseforge_file_id")
+            if type(required) is not bool:
+                raise ValueError("required must be a boolean")
+            properties.update({
+                "curseforgeProjectId": curseforge_project_id,
+                "curseforgeFileId": curseforge_file_id,
+                "required": required,
+            })
+        return self.create_asset("modpack_entries", object_id, name, properties, confirm=True)
+
+    def _modpack_overrides(self, path: Path, data: dict[str, Any]) -> list[tuple[Path, str]]:
+        overrides: list[tuple[Path, str]] = []
+        seen: set[str] = set()
+        total = 0
+        for kind in MODPACK_OVERRIDE_KINDS:
+            for asset in data["assets"].get(kind, []):
+                properties = asset.get("properties", {})
+                relative = properties.get("file") if isinstance(properties, dict) else None
+                if not isinstance(relative, str):
+                    continue
+                normalized = _safe_instance_path(relative)
+                if not normalized.startswith(("overrides/", "client-overrides/", "server-overrides/")):
+                    raise ValueError("Modpack override path must start with overrides/, client-overrides/ or server-overrides/")
+                if normalized in seen:
+                    raise ValueError("duplicate Modpack override path: " + normalized)
+                seen.add(normalized)
+                candidate = path.parent / normalized
+                if candidate.is_symlink():
+                    raise ValueError("Modpack override file must not be a symbolic link: " + normalized)
+                resolved = candidate.resolve()
+                if not resolved.is_relative_to(path.parent.resolve()) or not resolved.is_file():
+                    raise ValueError("Modpack override file is missing or escapes the project: " + normalized)
+                size = resolved.stat().st_size
+                total += size
+                if size > 64 * 1024 * 1024 or total > 512 * 1024 * 1024:
+                    raise ValueError("Modpack overrides exceed the 512 MiB input limit")
+                expected_hash = properties.get("sha256")
+                if expected_hash and _sha256(resolved.read_bytes()) != expected_hash:
+                    raise ValueError("Modpack override hash mismatch: " + normalized)
+                overrides.append((resolved, normalized))
+        return sorted(overrides, key=lambda item: item[1])
+
+    def _modpack_dependencies(self, data: dict[str, Any]) -> dict[str, str]:
+        target = data["target"]
+        dependencies = {"minecraft": target["minecraftVersion"]}
+        loader = target.get("loader", "vanilla")
+        loader_version = target.get("loaderVersion")
+        keys = {"fabric": "fabric-loader", "forge": "forge", "neoforge": "neoforge", "quilt": "quilt-loader"}
+        if loader != "vanilla":
+            if loader not in keys or not loader_version:
+                raise ValueError("Modpack target requires a supported loader and explicit loaderVersion")
+            dependencies[keys[loader]] = loader_version
+        return dependencies
+
+    def export_modrinth_modpack(self, version_id: str, confirm: bool = False) -> dict[str, Any]:
+        if confirm is not True:
+            return {"status": "approval_required", "provider": "modrinth"}
+        if not isinstance(version_id, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", version_id):
+            raise ValueError("version_id must be 1-64 alphanumeric, dot, underscore or hyphen characters")
+        path, data = self._load_active()
+        if data["projectType"] != "modpack":
+            raise ValueError("Modrinth export requires a modpack project")
+        files = []
+        seen_paths: set[str] = set()
+        for asset in data["assets"].get("modpack_entries", []):
+            props = asset["properties"]
+            providers = props.get("providers", [])
+            if "modrinth" not in providers:
+                continue
+            entry_path = _safe_instance_path(props.get("path", ""))
+            if entry_path in seen_paths:
+                raise ValueError("duplicate Modrinth instance path: " + entry_path)
+            seen_paths.add(entry_path)
+            hashes = props.get("hashes", {})
+            sha1, sha512 = hashes.get("sha1"), hashes.get("sha512")
+            if not isinstance(sha1, str) or not re.fullmatch(r"[0-9a-f]{40}", sha1):
+                raise ValueError("invalid SHA-1 in Modrinth entry " + asset["id"])
+            if not isinstance(sha512, str) or not re.fullmatch(r"[0-9a-f]{128}", sha512):
+                raise ValueError("invalid SHA-512 in Modrinth entry " + asset["id"])
+            downloads = _validate_modrinth_downloads(props.get("downloads"))
+            file_size = props.get("fileSize")
+            if type(file_size) is not int or file_size < 1:
+                raise ValueError("invalid fileSize in Modrinth entry " + asset["id"])
+            env = props.get("env")
+            if env is not None:
+                if not isinstance(env, dict) or any(env.get(side) not in MODRINTH_ENV_VALUES for side in ("client", "server")):
+                    raise ValueError("invalid client/server env in Modrinth entry " + asset["id"])
+            entry = {"path": entry_path, "hashes": {"sha1": sha1, "sha512": sha512}, "downloads": downloads, "fileSize": file_size}
+            if env is not None:
+                entry["env"] = {"client": env["client"], "server": env["server"]}
+            files.append(entry)
+        if not files and not self._modpack_overrides(path, data):
+            raise ValueError("Modrinth export requires at least one mod entry or override file")
+        index = {
+            "formatVersion": 1,
+            "game": "minecraft",
+            "versionId": version_id,
+            "name": data["name"],
+            "summary": data["description"][:256] if data["description"] else "",
+            "files": sorted(files, key=lambda item: item["path"]),
+            "dependencies": self._modpack_dependencies(data),
+        }
+        overrides = self._modpack_overrides(path, data)
+        exports = path.parent / "exports"
+        exports.mkdir(parents=True, exist_ok=True)
+        output = exports / "{}-{}.mrpack".format(data["projectId"], version_id)
+        if output.exists():
+            raise FileExistsError("Modrinth export already exists")
+        fd, temporary = tempfile.mkstemp(prefix=".mms-mrpack-", suffix=".zip", dir=exports)
+        os.close(fd)
+        try:
+            with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+                archive.writestr("modrinth.index.json", json.dumps(index, ensure_ascii=False, indent=2) + "\n")
+                for file_path, archive_name in overrides:
+                    archive.write(file_path, arcname=archive_name)
+            os.replace(temporary, output)
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+        raw = output.read_bytes()
+        return {
+            "status": "exported",
+            "provider": "modrinth",
+            "projectId": data["projectId"],
+            "outputPath": self.workspace.relative_path(output),
+            "sha256": _sha256(raw),
+            "modEntryCount": len(files),
+            "overrideFileCount": len(overrides),
+            "dependencies": index["dependencies"],
+            "format": "mrpack-v1",
+        }
+
+    def export_curseforge_modpack(self, version: str, author: str, confirm: bool = False) -> dict[str, Any]:
+        if confirm is not True:
+            return {"status": "approval_required", "provider": "curseforge"}
+        if not isinstance(version, str) or not version.strip() or len(version) > 64:
+            raise ValueError("version must contain 1-64 characters")
+        if not isinstance(author, str) or not author.strip() or len(author) > 120:
+            raise ValueError("author must contain 1-120 characters")
+        path, data = self._load_active()
+        if data["projectType"] != "modpack":
+            raise ValueError("CurseForge export requires a modpack project")
+        target = data["target"]
+        loader = target.get("loader", "vanilla")
+        loader_version = target.get("loaderVersion")
+        if loader == "vanilla" or not loader_version:
+            raise ValueError("CurseForge modpack export requires a supported mod loader and loaderVersion")
+        files = []
+        seen: set[tuple[int, int]] = set()
+        for asset in data["assets"].get("modpack_entries", []):
+            props = asset["properties"]
+            providers = props.get("providers", [])
+            if "curseforge" not in providers:
+                continue
+            project_id = props.get("curseforgeProjectId")
+            file_id = props.get("curseforgeFileId")
+            if type(project_id) is not int or project_id < 1 or type(file_id) is not int or file_id < 1:
+                raise ValueError("invalid CurseForge project/file IDs in entry " + asset["id"])
+            key = (project_id, file_id)
+            if key in seen:
+                raise ValueError("duplicate CurseForge project/file pair")
+            seen.add(key)
+            files.append({"projectID": project_id, "fileID": file_id, "required": props.get("required", True) is True})
+        if not files and not self._modpack_overrides(path, data):
+            raise ValueError("CurseForge export requires at least one mod entry or override file")
+        loader_prefix = {"fabric": "fabric-loader", "forge": "forge", "neoforge": "neoforge", "quilt": "quilt-loader"}.get(loader)
+        if loader_prefix is None:
+            raise ValueError("unsupported CurseForge loader: " + loader)
+        manifest = {
+            "manifestType": "minecraftModpack",
+            "manifestVersion": 1,
+            "name": data["name"],
+            "version": version,
+            "author": author.strip(),
+            "files": sorted(files, key=lambda item: (item["projectID"], item["fileID"])),
+            "minecraft": {
+                "version": target["minecraftVersion"],
+                "modLoaders": [{"id": loader_prefix + "-" + loader_version, "primary": True}],
+            },
+        }
+        overrides = self._modpack_overrides(path, data)
+        exports = path.parent / "exports"
+        exports.mkdir(parents=True, exist_ok=True)
+        safe_version = re.sub(r"[^A-Za-z0-9_.-]+", "_", version)
+        output = exports / "{}-{}-curseforge.zip".format(data["projectId"], safe_version)
+        if output.exists():
+            raise FileExistsError("CurseForge export already exists")
+        fd, temporary = tempfile.mkstemp(prefix=".mms-curseforge-", suffix=".zip", dir=exports)
+        os.close(fd)
+        try:
+            with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+                archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+                for file_path, archive_name in overrides:
+                    archive.write(file_path, arcname=archive_name)
+            os.replace(temporary, output)
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+        raw = output.read_bytes()
+        return {
+            "status": "exported",
+            "provider": "curseforge",
+            "projectId": data["projectId"],
+            "outputPath": self.workspace.relative_path(output),
+            "sha256": _sha256(raw),
+            "modEntryCount": len(files),
+            "overrideFileCount": len(overrides),
+            "loader": manifest["minecraft"]["modLoaders"][0],
+            "format": "curseforge-manifest-zip",
         }
 
     def instantiate_template(self, template_id: str, prefix: str = "", confirm: bool = False) -> dict[str, Any]:
