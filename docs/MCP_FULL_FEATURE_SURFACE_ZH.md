@@ -2,15 +2,15 @@
 
 > 开发基线：feature/studio-mcp-v0.2
 > 产品主线：V0.1 / Java / Fabric / Minecraft 26.2
-> 本文区分“可编辑项目数据”“实际后端生成”“运行时能力”，不把工具注册等同于产品验收。当前 MCP 注册 101 个工具接口（85 个主服务器工具、11 个 Live Debugger、5 个 God Mode）。
+> 本文区分“可编辑项目数据”“实际后端生成”“运行时能力”，不把工具注册等同于产品验收。当前 MCP 注册 103 个工具接口（87 个主服务器工具、11 个 Live Debugger、5 个 God Mode）。
 
 ## 1. 当前实现的功能面
 
 | 功能面 | 当前代码入口 | 当前覆盖 |
 |---|---|---|
 | 项目与内核 | studio-mcp/studio_mcp/workspace.py、studio-kernel/ | V0.1 项目创建/打开/关闭/校验/快照；ProjectPatch 预览、审批、应用、读回 |
-| 多项目类型 | studio_mcp/project_types.py | Resource Pack、Adventure、Modpack 独立创建/打开/关闭/校验/快照；35 类对象 CRUD、关系、依赖图、模板实例化和导出计划 |
-| 多领域对象 | studio_mcp/domain_assets.py | 35 类对象集合、稳定 ID、对象 Revision、关系、依赖图、持久化 |
+| 多项目类型 | studio_mcp/project_types.py | Resource Pack、Adventure、Modpack 独立创建/打开/关闭/校验/快照；39 类对象 CRUD、关系、依赖图、模板实例化和导出计划 |
+| 多领域对象 | studio_mcp/domain_assets.py | 39 类对象集合、稳定 ID、对象 Revision、关系、依赖图、持久化 |
 | 模组资源模板 | catalog/mod-templates-v1.json | 从历史 PR #24 接入 21 个双语模板 |
 | AI 工作流模板 | catalog/ai-templates-v1.json、studio_mcp/ai_templates.py | 从历史 PR #21 接入 7 个工作流模板、双语路由、类型化输入绑定、能力检查 |
 | Blockbench | V0.1 Blockbench adapter | 模型检查、受支持 .bbmodel 导入/绑定、往返 |
@@ -24,16 +24,16 @@
 
 ## 2. 多项目类型生命周期
 
-Resource Pack、Adventure、Modpack 现有独立项目 manifest，不再要求伪装成 V0.1 creature 项目。项目文件位于 projects/<projectId>/studio.project.json，manifest 内保存 35 类领域对象集合、显式关系、项目 Revision 和目标版本；实际资源文件放在 assets/。支持项目创建、发现、打开、关闭、元信息、结构校验、快照、导出计划、资产 CRUD、关系维护、依赖图和 21 个资源模板实例化。
+Resource Pack、Adventure、Modpack 现有独立项目 manifest，不再要求伪装成 V0.1 creature 项目。项目文件位于 projects/<projectId>/studio.project.json，manifest 内保存 39 类领域对象集合、显式关系、项目 Revision 和目标版本；实际资源文件放在 assets/。支持项目创建、发现、打开、关闭、元信息、结构校验、快照、导出计划、资产 CRUD、关系维护、依赖图和 21 个资源模板实例化。
 
 三个项目类型的职责：
 - Resource Pack：纹理、模型、声音、粒子、标签和客户端资源。
 - Adventure：任务、目标、NPC、对话、地点、日志、触发器、条件、奖励和叙事变量。
 - Modpack：模组条目、版本/加载器配置、配置文件、资源包和数据包集合。
 
-导出计划会报告目标格式，但当前 Resource Pack ZIP、Adventure Data Pack 和 Modrinth/CurseForge Modpack 适配器仍标记为 not_implemented。快照复制 manifest 与 assets/，不跟随符号链接。
+Resource Pack 已支持从工作区导入 PNG、JSON、OGG、GLSL 等资源文件，并按显式 pack_format 生成实际 ZIP；导出前会检查路径边界、文件存在性和 SHA-256。Adventure Data Pack 和 Modrinth/CurseForge Modpack 适配器仍标记为 not_implemented。快照复制 manifest 与 assets/，不跟随符号链接。
 
-## 3. 35 类项目对象
+## 3. 39 类项目对象
 
 items, blocks, entities, mobs, recipes, textures, models, animations, sounds, particles,
 tags, loot_tables, advancements, effects, mechanics, behaviors, state_machines, guis,
