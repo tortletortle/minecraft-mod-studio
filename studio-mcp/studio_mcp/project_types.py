@@ -197,8 +197,9 @@ class MultiProjectManager:
             issues.append({"severity": "error", "code": "PROJECT_TARGET_INVALID", "message": "target.minecraftVersion is required"})
         if isinstance(target, dict) and target.get("loader", "vanilla") not in {"vanilla", "fabric", "forge", "neoforge", "quilt"}:
             issues.append({"severity": "error", "code": "PROJECT_LOADER_INVALID", "message": "target.loader is unsupported"})
-        if isinstance(target, dict) and data.get("projectType") == "modpack" and target.get("loader", "vanilla") != "vanilla" and not target.get("loaderVersion"):
-            issues.append({"severity": "error", "code": "LOADER_VERSION_REQUIRED", "message": "Modpack projects require target.loaderVersion when a mod loader is selected"})
+        if isinstance(target, dict) and data.get("projectType") == "modpack" and target.get("loader", "vanilla") != "vanilla":
+            if not isinstance(target.get("loaderVersion"), str) or not re.fullmatch(r"[0-9A-Za-z.+_-]{1,48}", target["loaderVersion"]):
+                issues.append({"severity": "error", "code": "LOADER_VERSION_REQUIRED", "message": "Modpack projects require a valid target.loaderVersion when a mod loader is selected"})
         assets = data.get("assets")
         relations = data.get("relations")
         if not isinstance(assets, dict) or not isinstance(relations, list):
