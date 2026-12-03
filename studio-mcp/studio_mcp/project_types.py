@@ -251,6 +251,9 @@ class MultiProjectManager:
             raise ValueError("resource_pack projects use loader=vanilla")
         if project_type == "adventure" and loader != "vanilla":
             raise ValueError("adventure projects currently target vanilla datapack/resource-pack formats")
+        existing_ids = {item["projectId"] for item in self.list_projects(limit=1000)["projects"]}
+        if project_id in existing_ids:
+            raise ValueError("project_id already exists in the workspace: " + project_id)
         relative = project_dir.strip() or "projects/" + project_id
         directory = self.workspace.resolve_path(relative)
         if directory.exists():
@@ -375,12 +378,19 @@ class MultiProjectManager:
         folder.mkdir(parents=True, exist_ok=False)
         copy_path = folder / "studio.project.json"
         shutil.copyfile(path, copy_path)
+        assets_source = path.parent / "assets"
+        asset_file_count = 0
+        if assets_source.is_dir():
+            assets_target = folder / "assets"
+            shutil.copytree(assets_source, assets_target, symlinks=False)
+            asset_file_count = sum(1 for item in assets_target.rglob("*") if item.is_file() and not item.is_symlink())
         manifest = {
             "createdAt": _utc(),
             "projectId": data["projectId"],
             "source": self.workspace.relative_path(path),
             "snapshot": self.workspace.relative_path(copy_path),
             "sha256": _sha256(copy_path.read_bytes()),
+            "assetFileCount": asset_file_count,
             "revision": data["revision"],
         }
         self._atomic_write(folder / "snapshot.json", _canonical(manifest))
