@@ -678,17 +678,38 @@ class MultiProjectManager:
 
     def export_resource_pack(
         self,
-        pack_format: int,
         description: str,
+        format_mode: str = "modern",
+        pack_format: int | None = None,
+        min_format: list[int] | None = None,
+        max_format: list[int] | None = None,
         confirm: bool = False,
     ) -> dict[str, Any]:
-        """Build a deterministic resource-pack ZIP from tracked, hash-verified files."""
+        """Build a resource-pack ZIP using modern min/max format ranges or legacy pack_format."""
         if confirm is not True:
-            return {"status": "approval_required", "packFormat": pack_format}
-        if type(pack_format) is not int or not 1 <= pack_format <= 10000:
-            raise ValueError("pack_format must be an integer from 1 to 10000")
+            return {"status": "approval_required", "formatMode": format_mode}
+        if format_mode not in {"modern", "legacy"}:
+            raise ValueError("format_mode must be modern or legacy")
         if not isinstance(description, str) or not description.strip() or len(description) > 256:
             raise ValueError("description must contain 1-256 characters")
+        def normalize_format(value: list[int] | None, label: str) -> list[int]:
+            if not isinstance(value, list) or len(value) not in {1, 2}:
+                raise ValueError(label + " must be [major] or [major, minor]")
+            if any(type(part) is not int or part < 0 or part > 10000 for part in value):
+                raise ValueError(label + " components must be integers from 0 to 10000")
+            return [value[0], value[1] if len(value) == 2 else 0]
+        if format_mode == "modern":
+            minimum = normalize_format(min_format, "min_format")
+            maximum = normalize_format(max_format, "max_format")
+            if tuple(minimum) > tuple(maximum):
+                raise ValueError("min_format must not be greater than max_format")
+            format_metadata = {"min_format": minimum, "max_format": maximum}
+        else:
+            if type(pack_format) is not int or not 1 <= pack_format <= 10000:
+                raise ValueError("legacy mode requires pack_format from 1 to 10000")
+            if min_format is not None or max_format is not None:
+                raise ValueError("legacy mode does not accept min_format/max_format")
+            format_metadata = {"pack_format": pack_format}
         path, data = self._load_active()
         if data["projectType"] != "resource_pack":
             raise ValueError("resource pack export requires a resource_pack project")
@@ -728,7 +749,7 @@ class MultiProjectManager:
         output = exports / "{}-{}-resource-pack.zip".format(data["projectId"], safe_version)
         if output.exists():
             raise FileExistsError("resource pack export already exists; move or rename the previous archive first")
-        pack_meta = {"pack": {"pack_format": pack_format, "description": description.strip()}}
+        pack_meta = {"pack": {**format_metadata, "description": description.strip()}}
         fd, temporary = tempfile.mkstemp(prefix=".mms-resource-pack-", suffix=".zip", dir=exports)
         os.close(fd)
         try:
@@ -749,13 +770,14 @@ class MultiProjectManager:
             "projectRevision": data["revision"],
             "outputPath": self.workspace.relative_path(output),
             "sha256": _sha256(archive_bytes),
-            "packFormat": pack_format,
+            "formatMode": format_mode,
+            "formatMetadata": format_metadata,
             "fileCount": len(tracked) + 1,
             "assetFileCount": len(tracked),
             "inputBytes": total_bytes,
             "archiveBytes": len(archive_bytes),
             "format": "minecraft-resource-pack-zip",
-            "note": "pack_format is supplied by the caller; this exporter does not infer compatibility from a Minecraft version string.",
+            "note": "Modern 1.21.9+ and 26.x packs use min_format/max_format. Legacy pack_format is available only when explicitly selected; no format is inferred from the version string.",
         }
 
     def instantiate_template(self, template_id: str, prefix: str = "", confirm: bool = False) -> dict[str, Any]:
