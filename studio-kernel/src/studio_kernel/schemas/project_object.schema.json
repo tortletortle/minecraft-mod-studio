@@ -14,28 +14,69 @@
     "localizedName"
   ],
   "properties": {
-    "objectId": { "$ref": "#/$defs/objectId" },
-    "projectId": { "$ref": "#/$defs/objectId" },
-    "kind": { "$ref": "#/$defs/identifier" },
-    "schemaVersion": { "$ref": "#/$defs/semver" },
-    "objectRevision": { "type": "integer", "minimum": 1 },
+    "objectId": {
+      "$ref": "#/$defs/objectId",
+      "pattern": "^[a-z][a-z0-9_.-]{1,95}$"
+    },
+    "projectId": {
+      "$ref": "#/$defs/objectId",
+      "pattern": "^[a-z][a-z0-9_.-]{1,95}$"
+    },
+    "kind": {
+      "$ref": "#/$defs/identifier"
+    },
+    "schemaVersion": {
+      "$ref": "#/$defs/semver"
+    },
+    "objectRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
     "source": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "properties": {
         "type": {
           "type": "string",
-          "enum": ["builtin", "user_created", "imported", "external_adapter"]
+          "enum": [
+            "builtin",
+            "user_created",
+            "imported",
+            "external_adapter"
+          ]
         },
-        "reference": { "type": "string", "minLength": 1, "pattern": "\\S" }
+        "reference": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        }
       }
     },
     "localizedName": {
       "type": "object",
       "minProperties": 1,
-      "propertyNames": { "pattern": "^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$" },
-      "additionalProperties": { "type": "string", "minLength": 1, "pattern": "\\S" }
+      "propertyNames": {
+        "pattern": "^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      }
+    },
+    "properties": {
+      "type": "object"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
     }
   },
   "$defs": {
