@@ -194,6 +194,18 @@ class FabricDomainGenerationTests(ExtendedFeatureFixture):
             self.workspace._compilation()
 
 
+    def test_duplicate_native_resource_paths_block_generation(self) -> None:
+        definition = {
+            "type": "minecraft:crafting_shapeless",
+            "ingredients": [{"item": "minecraft:stone"}],
+            "result": {"id": "minecraft:stone", "count": 1},
+        }
+        self.assets.create_asset("recipes", "first_recipe", "First Recipe", {"path": "shared/recipe", "json": definition})
+        self.assets.create_asset("recipes", "second_recipe", "Second Recipe", {"path": "shared/recipe", "json": definition})
+        with self.assertRaisesRegex(ValueError, "duplicate generated path"):
+            self.workspace._compilation()
+
+
 class PluginRegistryTests(ExtendedFeatureFixture):
     def setUp(self) -> None:
         super().setUp()
