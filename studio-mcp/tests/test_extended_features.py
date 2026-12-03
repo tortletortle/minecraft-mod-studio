@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import json
 import shutil
 import sys
@@ -109,6 +110,79 @@ class DomainAssetTests(ExtendedFeatureFixture):
         self.assertEqual("testmod", ProjectIRStore.to_ir(loaded).project_id)
 
 
+
+class FabricDomainGenerationTests(ExtendedFeatureFixture):
+    def test_supported_domains_generate_java_and_native_datapack_resources(self) -> None:
+        self.assets.create_asset("items", "copper_token", "Copper Token", {
+            "maxStackSize": 16,
+            "creativeTab": "ingredients",
+            "texture": "minecraft:item/copper_ingot",
+        })
+        self.assets.create_asset("blocks", "marble_block", "Marble Block", {
+            "hardness": 2.0,
+            "resistance": 6.0,
+            "requiresCorrectToolForDrops": True,
+        })
+        self.assets.create_asset("recipes", "copper_token_recipe", "Copper Token Recipe", {
+            "json": {
+                "type": "minecraft:crafting_shapeless",
+                "ingredients": [{"item": "minecraft:copper_ingot"}],
+                "result": {"id": "testmod:copper_token", "count": 1},
+            }
+        })
+        self.assets.create_asset("loot_tables", "marble_block_drops", "Marble Block Drops", {
+            "path": "blocks/marble_block",
+            "json": {
+                "type": "minecraft:block",
+                "pools": [{
+                    "rolls": 1,
+                    "entries": [{"type": "minecraft:item", "name": "testmod:marble_block"}],
+                }],
+            },
+        })
+        self.assets.create_asset("advancements", "obtain_copper_token", "Obtain Copper Token", {
+            "json": {
+                "criteria": {
+                    "has_copper_token": {"trigger": "minecraft:inventory_changed"},
+                },
+            },
+        })
+        self.assets.create_asset("quests", "intro_quest", "Intro Quest", {"steps": []})
+
+        project, compilation, manifest = self.workspace._compilation()
+        paths = {item["path"] for item in manifest}
+        self.assertIn("src/main/java/com/example/testmod/ModDomainContent.java", paths)
+        self.assertIn("src/main/resources/assets/testmod/models/item/copper_token.json", paths)
+        self.assertIn("src/main/resources/assets/testmod/blockstates/marble_block.json", paths)
+        self.assertIn("src/main/resources/data/testmod/recipe/copper_token_recipe.json", paths)
+        self.assertIn("src/main/resources/data/testmod/loot_table/blocks/marble_block.json", paths)
+        self.assertIn("src/main/resources/data/testmod/advancement/obtain_copper_token.json", paths)
+
+        java_source = compilation.files["src/main/java/com/example/testmod/ModDomainContent.java"]
+        self.assertIn("registerItem", java_source)
+        self.assertIn("registerBlock", java_source)
+        main_source = compilation.files["src/main/java/com/example/testmod/ModMain.java"]
+        self.assertIn("ModDomainContent.initialize();", main_source)
+        language = json.loads(compilation.files["src/main/resources/assets/testmod/lang/en_us.json"])
+        self.assertEqual("Copper Token", language["item.testmod.copper_token"])
+        self.assertEqual("Marble Block", language["block.testmod.marble_block"])
+
+        generation = compilation.report["domainGeneration"]
+        self.assertEqual(1, generation["generatedAssets"]["items"])
+        self.assertEqual(1, generation["generatedAssets"]["blocks"])
+        self.assertEqual(1, generation["generatedAssets"]["recipes"])
+        self.assertEqual(1, generation["generatedAssets"]["loot_tables"])
+        self.assertEqual(1, generation["generatedAssets"]["advancements"])
+        self.assertEqual(1, generation["unsupportedAssetCounts"]["quests"])
+        build_manifest = json.loads(compilation.files["studio-build-manifest.json"])
+        self.assertIn("src/main/java/com/example/testmod/ModDomainContent.java", build_manifest["files"])
+
+    def test_invalid_item_properties_block_generation(self) -> None:
+        self.assets.create_asset("items", "broken_token", "Broken Token", {"maxStackSize": 200})
+        with self.assertRaises(ValueError):
+            self.workspace._compilation()
+
+
 class PluginRegistryTests(ExtendedFeatureFixture):
     def setUp(self) -> None:
         super().setUp()
@@ -201,6 +275,34 @@ class StructureStudioTests(ExtendedFeatureFixture):
             )
         after = self.structures.inspect("test_dungeon")["structure"]["revision"]
         self.assertEqual(before, after)
+
+
+    def test_native_structure_export_writes_nbt_and_datapack(self) -> None:
+        placed = self.structures.place_block(
+            "test_dungeon", 1, {"x": 1, "y": 0, "z": 1},
+            "minecraft:oak_door",
+            {"facing": "north", "half": "lower", "hinge": "left", "open": False, "powered": False},
+            confirm=True,
+        )
+        self.assertEqual("updated", placed["status"])
+        preview = self.structures.export_datapack("test_dungeon", confirm=False)
+        self.assertEqual("approval_required", preview["status"])
+
+        exported = self.structures.export_datapack("test_dungeon", confirm=True)
+        self.assertEqual("exported", exported["status"])
+        self.assertEqual(4903, exported["dataVersion"])
+        nbt_path = self.root / exported["structureFile"]
+        archive_path = self.root / exported["outputPath"]
+        self.assertTrue(nbt_path.is_file())
+        self.assertTrue(archive_path.is_file())
+        raw_nbt = gzip.decompress(nbt_path.read_bytes())
+        self.assertTrue(raw_nbt.startswith(b"\\x0a\\x00\\x00"))
+        with zipfile.ZipFile(archive_path) as archive:
+            names = set(archive.namelist())
+            self.assertIn("pack.mcmeta", names)
+            self.assertIn(exported["datapackEntry"], names)
+            metadata = json.loads(archive.read("pack.mcmeta"))
+            self.assertEqual([107, 1], metadata["pack"]["min_format"])
 
     def test_room_graph_and_export_plan(self) -> None:
         first = self.structures.add_room(
