@@ -80,7 +80,7 @@ class PluginRegistry:
         if not isinstance(manifest.get("name"), str) or not manifest["name"].strip() or len(manifest["name"]) > 120:
             raise ValueError("plugin name must contain 1-120 characters")
         api_version = manifest.get("apiVersion", "1.0")
-        if not isinstance(api_version, str) or not re.fullmatch(r"[0-9]+\\.[0-9]+", api_version):
+        if not isinstance(api_version, str) or not re.fullmatch(r"[0-9]+[.][0-9]+", api_version):
             raise ValueError("plugin apiVersion must be major.minor")
         domains = manifest.get("domains", [])
         if not isinstance(domains, list) or any(domain not in DOMAIN_KINDS for domain in domains):
@@ -107,7 +107,7 @@ class PluginRegistry:
                 raise ValueError("plugin dependencies must be unique and cannot depend on themselves")
             if dependency_version is not None and (
                 not isinstance(dependency_version, str)
-                or not re.fullmatch(r"\\d+\\.\\d+\\.\\d+", dependency_version)
+                or not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", dependency_version)
             ):
                 raise ValueError("plugin dependency version must be SemVer")
             seen_dependencies.add(dependency_id)
