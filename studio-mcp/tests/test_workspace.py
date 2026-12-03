@@ -109,10 +109,23 @@ class ProjectWorkspaceTests(unittest.TestCase):
         compiled = self.workspace.compile_project()
         self.assertEqual("COMPILED", compiled["status"])
         self.assertGreater(compiled["fileCount"], 5)
-        generated = self.workspace.generate_project("build/testmod")
+        generated = self.workspace.generate_project("generated/testmod")
         self.assertEqual("GENERATED", generated["status"])
-        diff = self.workspace.export_diff("build/testmod")
+        diff = self.workspace.export_diff("generated/testmod")
         self.assertEqual("MATCH", diff["status"])
+        listed = self.workspace.list_projects()
+        listed_paths = {item["path"] for item in listed["projects"]}
+        self.assertIn("generated/testmod/creature-project.json", listed_paths)
+
+    def test_snapshot_preserves_nested_model_reference(self) -> None:
+        self.workspace.resource_import("incoming.bbmodel", "models/imported.bbmodel")
+        snapshot = self.workspace.snapshot()
+        snapshot_project = self.root / snapshot["project"]
+        payload = json.loads(snapshot_project.read_text(encoding="utf-8"))
+        model_path = snapshot_project.parent / payload["creature"]["model"]["file"]
+        self.assertTrue(model_path.is_file())
+        reopened = self.workspace.open_project(snapshot["project"])
+        self.assertEqual("testmod", reopened["project"]["modId"])
 
     def test_gradle_build_refuses_modified_generated_sources(self) -> None:
         self.workspace.generate_project("build/testmod")
@@ -121,6 +134,12 @@ class ProjectWorkspaceTests(unittest.TestCase):
         result = self.workspace.gradle_build("build/testmod")
         self.assertEqual("blocked", result["status"])
         self.assertEqual("generated_sources_modified", result["reason"])
+
+    def test_gradle_build_runs_on_verified_generated_project(self) -> None:
+        self.workspace.generate_project("build/verified")
+        result = self.workspace.gradle_build("build/verified")
+        self.assertEqual("built", result["status"], result)
+        self.assertTrue(result["jars"])
 
     def test_telemetry_does_not_store_argument_values(self) -> None:
         telemetry = Telemetry(self.root / "telemetry" / "calls.jsonl")
