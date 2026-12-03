@@ -737,12 +737,13 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
         name: str,
         minecraft_version: str,
         loader: str = "vanilla",
+        loader_version: str = "",
         description: str = "",
         project_dir: str = "",
         confirm: StrictBool = False,
     ) -> dict[str, Any]:
-        """Create a versioned Resource Pack, Adventure or Modpack project manifest and asset workspace."""
-        return multi_projects.create(project_type, project_id, name, minecraft_version, loader, description, project_dir, confirm)
+        """Create a versioned Resource Pack, Adventure or Modpack project; Modpack loader versions are explicit."""
+        return multi_projects.create(project_type, project_id, name, minecraft_version, loader, loader_version, description, project_dir, confirm)
 
     @register("project_types", read_only)
     def studio_multi_project_open(project_id_or_path: str) -> dict[str, Any]:
