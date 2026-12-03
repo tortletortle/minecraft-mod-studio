@@ -310,15 +310,19 @@ class ProjectWorkspace:
     def list_projects(self, limit: int = 100) -> dict[str, Any]:
         limit = max(1, min(int(limit), 200))
         candidates = []
-        for discovered in self.root.rglob("creature.json"):
-            try:
-                path = self.resolve_path(str(discovered), must_exist=True)
-            except ValueError:
-                # Ignore symlinks that resolve outside the configured workspace.
-                continue
-            if any(part in _EXCLUDED_DIRS or part.startswith(".") for part in path.relative_to(self.root).parts):
-                continue
-            candidates.append(path)
+        seen = set()
+        for filename in ("creature.json", "creature-project.json"):
+            for discovered in self.root.rglob(filename):
+                try:
+                    path = self.resolve_path(str(discovered), must_exist=True)
+                except ValueError:
+                    # Ignore symlinks that resolve outside the configured workspace.
+                    continue
+                if any(part in _EXCLUDED_DIRS or part.startswith(".") for part in path.relative_to(self.root).parts):
+                    continue
+                if path not in seen:
+                    candidates.append(path)
+                    seen.add(path)
         candidates.sort()
         projects = []
         for path in candidates[:limit]:
@@ -689,8 +693,6 @@ class ProjectWorkspace:
                 {"path": item.path, "exists": item.exists, "actualValue": item.actual_value}
                 for item in result.readback
             ],
-            "projectRevision": result.project_revision,
-            "targetRevision": result.target_revision,
         }
 
     def snapshot(self) -> dict[str, Any]:
@@ -807,8 +809,8 @@ class ProjectWorkspace:
     def generate_project(self, output_path: str) -> dict[str, Any]:
         project_path = self._active_path()
         output = self.resolve_path(output_path or "build/{}".format(self._read_project(project_path)["project"]["modId"]))
-        if output.exists() and any(output.iterdir()):
-            raise FileExistsError("output directory is not empty; refusing to overwrite")
+        if output.exists() and (not output.is_dir() or any(output.iterdir())):
+            raise FileExistsError("output path must be absent or an empty directory; refusing to overwrite")
         report = generate(project_path, output)
         return {**report, "output": self.relative_path(output)}
 
@@ -871,7 +873,26 @@ class ProjectWorkspace:
         gradle = shutil.which("gradle")
         if not gradle:
             return {"status": "blocked", "reason": "gradle_not_found", "message": "Install Gradle 9.5.1 and ensure it is on PATH."}
+        java = shutil.which("java")
+        if not java:
+            return {"status": "blocked", "reason": "java_not_found", "message": "Install JDK 25 and ensure java is on PATH."}
         try:
+            gradle_version = subprocess.run(
+                [gradle, "--version"], capture_output=True, text=True, timeout=30, check=False
+            )
+            gradle_text = (gradle_version.stdout or "") + "\n" + (gradle_version.stderr or "")
+            gradle_match = re.search(r"Gradle\s+(\d+)\.(\d+)\.(\d+)", gradle_text)
+            if gradle_version.returncode != 0 or not gradle_match:
+                return {"status": "blocked", "reason": "gradle_version_unreadable", "message": gradle_text[-2000:]}
+            if tuple(int(part) for part in gradle_match.groups()) < (9, 5, 1):
+                return {"status": "blocked", "reason": "gradle_too_old", "required": "9.5.1+", "found": gradle_match.group(0)}
+            java_version = subprocess.run(
+                [java, "-version"], capture_output=True, text=True, timeout=30, check=False
+            )
+            java_text = (java_version.stdout or "") + "\n" + (java_version.stderr or "")
+            java_match = re.search(r'version\s+"(\d+)', java_text)
+            if java_version.returncode != 0 or not java_match or int(java_match.group(1)) < 25:
+                return {"status": "blocked", "reason": "jdk_too_old", "required": "25+", "found": java_text[-2000:]}
             result = subprocess.run(
                 [gradle, "--no-daemon", "--console=plain", "build"],
                 cwd=output,
