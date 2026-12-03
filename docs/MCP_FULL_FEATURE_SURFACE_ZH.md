@@ -2,7 +2,7 @@
 
 > 开发基线：feature/studio-mcp-v0.2
 > 产品主线：V0.1 / Java / Fabric / Minecraft 26.2
-> 本文区分“可编辑项目数据”“实际后端生成”“运行时能力”，不把工具注册等同于产品验收。当前 MCP 注册 103 个工具接口（87 个主服务器工具、11 个 Live Debugger、5 个 God Mode）。
+> 本文区分“可编辑项目数据”“实际后端生成”“运行时能力”，不把工具注册等同于产品验收。当前 MCP 注册 107 个工具接口（91 个主服务器工具、11 个 Live Debugger、5 个 God Mode）。
 
 ## 1. 当前实现的功能面
 
@@ -31,7 +31,7 @@ Resource Pack、Adventure、Modpack 现有独立项目 manifest，不再要求�
 - Adventure：任务、目标、NPC、对话、地点、日志、触发器、条件、奖励和叙事变量。
 - Modpack：模组条目、版本/加载器配置、配置文件、资源包和数据包集合。
 
-Resource Pack 已支持从工作区导入 PNG、JSON、OGG、GLSL 等资源文件，并按显式格式元数据生成实际 ZIP：1.21.9+ / 26.x 使用 min_format/max_format，旧版本使用 pack_format；导出前会检查路径边界、文件存在性和 SHA-256。Adventure Data Pack 和 Modpack 已提供 Modrinth .mrpack 与 CurseForge manifest ZIP 打包；前者要求每个 mod 条目包含 SHA-1、SHA-512、HTTPS 下载 URL 和文件大小，后者要求 CurseForge project/file ID。两种格式均支持已跟踪的 override 文件。快照复制 manifest 与 assets/，不跟随符号链接。
+Resource Pack 已支持从工作区导入 PNG、JSON、OGG、GLSL 等资源文件，并按显式格式元数据生成实际 ZIP：1.21.9+ / 26.x 使用 min_format/max_format，旧版本使用 pack_format；导出前会检查路径边界、文件存在性和 SHA-256。Adventure 项目支持导入原生函数、配方、战利品表、进度、标签、世界生成和结构文件，并生成 Data Pack ZIP；自定义任务/NPC/对话运行时代码仍未生成。Modpack 项目支持 Modrinth .mrpack 与 CurseForge manifest ZIP；Modrinth 条目要求 SHA-1、SHA-512、HTTPS 下载 URL 和文件大小，CurseForge 条目要求 project/file ID。两种格式均支持已跟踪的 override 文件。快照复制 manifest 与 assets/，不跟随符号链接。
 
 ## 3. 39 类项目对象
 
@@ -105,7 +105,8 @@ AI 模板与资源模板是两个独立目录：前者规定任务工作流、�
 | Worldgen / Structures | 可编辑 | 未接入 |
 | Quests / NPC / Dialogue / GUI | 可编辑 | 未接入 |
 | Sounds / Particles / Configs | 可编辑 | 未接入 |
-| Resource Pack / Modpack | 对象类别已定义 | 独立项目创建/打包流水线未接入 |
+| Resource Pack | 独立项目可用 | 原生资源文件导入与 ZIP 打包已接入；资源内容仍需按 Minecraft 规范制作 |
+| Modpack | 独立项目可用 | Modrinth .mrpack 与 CurseForge manifest ZIP 已接入；自动解析依赖、下载和启动器集成未接入 |
 
 “可编辑”表示可在项目扩展数据中保存、查询和维护；不表示能生成目标格式或在游戏中运行。
 
