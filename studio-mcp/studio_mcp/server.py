@@ -14,6 +14,7 @@ from pydantic import Field, StrictBool
 from . import REPO_ROOT
 from .workspace import ProjectWorkspace
 from .domain_assets import DomainAssetStore, DOMAIN_KINDS
+from .ai_templates import TemplateRegistry
 
 
 SERVER_INSTRUCTIONS = (
@@ -33,6 +34,7 @@ def build_server(workspace: ProjectWorkspace) -> MCPServer:
     build_action = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
     tool_catalog: list[str] = []
     domain_store = DomainAssetStore(workspace)
+    ai_templates = TemplateRegistry()
 
     def register(category: str, annotations: ToolAnnotations):
         def decorate(function):
@@ -90,6 +92,7 @@ def build_server(workspace: ProjectWorkspace) -> MCPServer:
             },
             "domainModel": domain_store.catalog(),
             "templateLibrary": {"path": "studio-mcp/catalog/mod-templates-v1.json", "templateCount": 21, "categories": ["items", "blocks", "mobs", "quests", "effects", "guis", "recipes", "worldgen"]},
+            "aiTemplateLibrary": {"path": "studio-mcp/catalog/ai-templates-v1.json", "templateCount": ai_templates.count, "tools": ["studio_ai_template_list", "studio_ai_template_get", "studio_ai_task_route", "studio_ai_template_capabilities", "studio_ai_task_prepare"]},
             "runtimeGenerationBoundary": "The domain asset registry supports typed project data, relations and templates. Runtime generation remains available only where a backend explicitly implements it; the V0.1 compiler currently generates its creature pipeline.",
             "legacyPolicy": "V2.5 HTML is read-only reference material and is not used as a live backend.",
             "safety": {
@@ -436,6 +439,69 @@ def build_server(workspace: ProjectWorkspace) -> MCPServer:
     ) -> dict[str, Any]:
         """Instantiate all resources and internal relations from a template as one project transaction."""
         return domain_store.instantiate_template(template_id, prefix, confirm)
+
+
+    # Capability-aware AI workflow templates (separate from resource templates).
+    @register("ai_templates", read_only)
+    def studio_ai_template_list(
+        category: str = "",
+        mode: str = "",
+        limit: Annotated[int, Field(ge=1, le=32)] = 20,
+    ) -> dict[str, Any]:
+        """List the seven AI workflow templates, distinct from mod resource templates."""
+        rows = ai_templates.list_templates(category or None, mode or None, limit)
+        return {"status": "ok", "count": ai_templates.count, "templates": rows}
+
+    @register("ai_templates", read_only)
+    def studio_ai_template_get(template_id: str) -> dict[str, Any]:
+        """Read one complete AI workflow template and its prompt/result contract."""
+        return {"status": "ok", "template": ai_templates.get_template(template_id)}
+
+    @register("ai_templates", read_only)
+    def studio_ai_task_route(
+        goal: Annotated[str, Field(min_length=1, max_length=500)],
+        max_results: Annotated[int, Field(ge=1, le=5)] = 3,
+    ) -> dict[str, Any]:
+        """Route a Chinese or English user goal to likely AI workflows without executing them."""
+        return ai_templates.route_task(goal, max_results)
+
+    @register("ai_templates", read_only)
+    def studio_ai_template_capabilities(template_id: str) -> dict[str, Any]:
+        """Check exact required and optional capabilities; discovery grants no permission."""
+        return ai_templates.resolve_capabilities(
+            template_id, bridge_capabilities=None, runtime_status="unavailable"
+        )
+
+    @register("ai_templates", read_only)
+    def studio_ai_task_prepare(
+        goal: Annotated[str, Field(min_length=1, max_length=500)],
+        template_id: str = "",
+        supplied_inputs: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Route, bind declared typed inputs and check capabilities in one read-only operation."""
+        if template_id:
+            selected = ai_templates.get_template(template_id)
+            route = {"status": "explicit_template", "selected": template_id}
+        else:
+            route = ai_templates.route_task(goal, 3)
+            selected = route.get("selected_template")
+            if not selected:
+                return {"status": "clarification_required", "route": route, "execution_enabled": False}
+            selected = ai_templates.get_template(selected["id"])
+            template_id = selected["id"]
+        prepared = ai_templates.prepare_template(template_id, goal, supplied_inputs or {})
+        capabilities = ai_templates.resolve_capabilities(
+            template_id, bridge_capabilities=None, runtime_status="unavailable"
+        )
+        return {
+            "status": "prepared",
+            "route": route,
+            "template": {"id": selected["id"], "name": selected["name"], "mode": selected["mode"]},
+            "prepared": prepared,
+            "capabilityCheck": capabilities,
+            "execution_enabled": False,
+            "permissions_granted": [],
+        }
 
     return server
 
