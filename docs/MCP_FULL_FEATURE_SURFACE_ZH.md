@@ -39,7 +39,7 @@ items, blocks, entities, mobs, recipes, textures, models, animations, sounds, pa
 tags, loot_tables, advancements, effects, mechanics, behaviors, state_machines, guis,
 worldgen, structures, quests, objectives, npcs, dialogues, locations, journal_entries,
 triggers, conditions, rewards, narrative_variables, configs, functions, datapacks,
-resource_packs, modpack_entries
+resource_packs, modpack_entries, languages, fonts, shaders, atlases
 
 这些对象通过 project.assets.json 作为 V0.1 项目的版本化扩展数据保存，支持通用 CRUD、显式关系、模板实例化和 Revision 检查。V0.1 creature.json 仍是当前 Fabric 生物编译器的权威输入；扩展对象目前不会被自动转成 Java/资源文件。
 
@@ -111,7 +111,7 @@ AI 模板与资源模板是两个独立目录：前者规定任务工作流、�
 
 ## 8. 当前待接入的主要工程模块
 
-1. 将 35 类对象逐步纳入统一 Project IR / Studio Kernel 对象注册表，而不长期依赖 sidecar。
+1. 将 39 类对象逐步纳入统一 Project IR / Studio Kernel 对象注册表，而不长期依赖 sidecar。
 2. 建立每个领域的 JSON Schema、引用校验、字段范围和迁移规则。
 3. 为 Item、Block、Recipe、Effect、GUI、Worldgen、Quest 等增加独立 Fabric/Data Pack 后端。
 4. 将 Live Game Debugger / God Mode 的 Fabric Companion 运行时代码接入维护主线，并对齐桥接协议版本。
