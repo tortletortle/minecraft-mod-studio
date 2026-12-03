@@ -18,6 +18,7 @@ from .ai_templates import TemplateRegistry
 from .runtime_tools import register_live_debugger_tools
 from .god_mode_tools import register_god_mode_tools
 from .plugins import PluginRegistry
+from .structure_studio import StructureStudio
 
 
 SERVER_INSTRUCTIONS = (
@@ -39,6 +40,7 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
     domain_store = DomainAssetStore(workspace)
     ai_templates = TemplateRegistry()
     plugins = PluginRegistry(workspace)
+    structures = StructureStudio(domain_store)
 
     def register(category: str, annotations: ToolAnnotations):
         def decorate(function):
@@ -623,6 +625,85 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
     ) -> dict[str, Any]:
         """Uninstall a plugin only when no installed plugin depends on it."""
         return plugins.uninstall(plugin_id, confirm)
+
+
+    # Structure Studio: voxel data, room graphs and export planning.
+    @register("structure_studio", build_action)
+    def studio_structure_create(
+        structure_id: str,
+        name: str,
+        size: dict[str, int],
+        palette: list[str],
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Create a bounded voxel structure asset with a block palette."""
+        return structures.create(structure_id, name, size, palette, confirm)
+
+    @register("structure_studio", read_only)
+    def studio_structure_inspect(structure_id: str) -> dict[str, Any]:
+        """Inspect voxel counts, palette size, room count and structure revision."""
+        return structures.inspect(structure_id)
+
+    @register("structure_studio", build_action)
+    def studio_structure_place_block(
+        structure_id: str,
+        expected_revision: Annotated[int, Field(ge=1)],
+        position: dict[str, int],
+        block_id: str,
+        state: dict[str, Any] | None = None,
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Place or replace one block inside the structure bounds; requires confirmation."""
+        return structures.place_block(structure_id, expected_revision, position, block_id, state, confirm)
+
+    @register("structure_studio", build_action)
+    def studio_structure_remove_block(
+        structure_id: str,
+        expected_revision: Annotated[int, Field(ge=1)],
+        position: dict[str, int],
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Remove one voxel from the structure; requires confirmation."""
+        return structures.remove_block(structure_id, expected_revision, position, confirm)
+
+    @register("structure_studio", build_action)
+    def studio_structure_add_room(
+        structure_id: str,
+        expected_revision: Annotated[int, Field(ge=1)],
+        room_id: str,
+        name: str,
+        bounds: dict[str, Any],
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Add a named room node to a dungeon or multi-room structure graph."""
+        return structures.add_room(structure_id, expected_revision, room_id, name, bounds, confirm)
+
+    @register("structure_studio", build_action)
+    def studio_structure_connect_rooms(
+        structure_id: str,
+        expected_revision: Annotated[int, Field(ge=1)],
+        from_room: str,
+        to_room: str,
+        connection_type: str = "door",
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Connect two existing rooms with a door, corridor, portal or other typed connection."""
+        return structures.add_connection(structure_id, expected_revision, from_room, to_room, connection_type, confirm)
+
+    @register("structure_studio", read_only)
+    def studio_structure_validate(structure_id: str) -> dict[str, Any]:
+        """Validate voxel bounds, palette membership, unique positions and room graph references."""
+        return structures.validate(structure_id)
+
+    @register("structure_studio", read_only)
+    def studio_structure_room_graph(structure_id: str) -> dict[str, Any]:
+        """Read the structure's room nodes and explicit connections."""
+        return structures.room_graph(structure_id)
+
+    @register("structure_studio", read_only)
+    def studio_structure_export_plan(structure_id: str) -> dict[str, Any]:
+        """Produce a validated neutral export plan; does not claim Minecraft NBT export."""
+        return structures.export_plan(structure_id)
 
     return server
 
