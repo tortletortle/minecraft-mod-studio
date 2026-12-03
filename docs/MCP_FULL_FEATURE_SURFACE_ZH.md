@@ -2,7 +2,7 @@
 
 > 开发基线：feature/studio-mcp-v0.2
 > 产品主线：V0.1 / Java / Fabric / Minecraft 26.2
-> 本文区分“可编辑项目数据”“实际后端生成”“运行时能力”，不把工具注册等同于产品验收。
+> 本文区分“可编辑项目数据”“实际后端生成”“运行时能力”，不把工具注册等同于产品验收。当前 MCP 注册 83 个工具接口。
 
 ## 1. 当前实现的功能面
 
@@ -17,6 +17,8 @@
 | 资源分析 | V0.1 archive reader | .bbmodel、ZIP/JAR 安全只读分析，不解压、不执行 |
 | Live Game Debugger | studio_mcp/runtime_tools.py | 11 个类型化运行时工具；通过本地 connection.json 连接 Fabric Companion |
 | AI God Mode | studio_mcp/god_mode_tools.py | 5 个只读命令检索/规划工具；Brigadier 检查、语法验证、风险预览；不执行命令 |
+| Structure Studio | studio_mcp/structure_studio.py | 有界体素编辑、房间节点/连接、校验、通用导出计划；NBT/Data Pack 后端待接入 |
+| Plugin SDK | studio_mcp/plugins.py | 数据型插件清单、依赖、权限校验、启停/卸载；不执行插件代码 |
 | 配置 | studio-mcp/configure.py | Cursor、Codex、Claude Desktop；可选 Fabric Companion 连接文件 |
 
 ## 2. 35 类项目对象
@@ -105,6 +107,12 @@ AI 模板与资源模板是两个独立目录：前者规定任务工作流、�
 6. 接入 Structure Studio、插件 SDK、资源库、UI Workbench 和发布工作流。
 7. 为 ResourceProject、AdventureProject、ModpackProject 建立真正的项目创建、打开、保存和导出生命周期。
 
-## 8. 开发与验证约定
+## 8. Structure Studio 与 Plugin SDK
+
+Structure Studio 当前支持最多 128×128×128 尺寸边界、256 项方块调色板、65,536 个体素、房间节点和连接关系；支持对象级 Revision 检查、结构校验和中性格式导出计划。Minecraft NBT / Data Pack 实际导出尚未接入。
+
+Plugin SDK 当前是数据型扩展协议：插件 manifest 声明领域、能力、依赖和权限；安装后默认禁用；只有 allowlist 中的权限可被显式授予；禁用会清空授权；卸载前检查依赖。插件代码加载与执行明确关闭。
+
+## 9. 开发与验证约定
 
 用户负责在本地环境进行最终集成测试。本阶段先完成接口、数据模型、模块和配置，不因尚未具备完整测试环境而删减功能域。代码中必须保留明确状态：available、runtime_unavailable、unsupported、not_implemented、not_tested 等；禁止把未接入后端的对象描述成已生成或已运行。
