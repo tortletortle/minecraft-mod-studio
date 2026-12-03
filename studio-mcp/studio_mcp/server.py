@@ -113,7 +113,7 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
             "structureTools": ["studio_structure_create", "studio_structure_inspect", "studio_structure_place_block", "studio_structure_remove_block", "studio_structure_add_room", "studio_structure_connect_rooms", "studio_structure_validate", "studio_structure_room_graph", "studio_structure_export_plan"],
             "pluginSdk": {"mode": "data_only", "executesPluginCode": False, "permissionGrant": "explicit_allowlisted"},
             "structureStudio": {"mode": "voxel_and_room_graph_data", "minecraftNbtExport": "not_implemented"},
-            "multiProjectTools": ["studio_project_type_catalog", "studio_multi_project_list", "studio_multi_project_create", "studio_multi_project_open", "studio_multi_project_close", "studio_multi_project_info", "studio_multi_project_validate", "studio_multi_project_snapshot", "studio_multi_project_export_plan", "studio_multi_project_asset_list", "studio_multi_project_asset_get", "studio_multi_project_asset_create", "studio_multi_project_asset_update", "studio_multi_project_asset_delete", "studio_multi_project_relation_add", "studio_multi_project_relation_list", "studio_multi_project_dependency_graph", "studio_multi_project_template_instantiate"],
+            "multiProjectTools": ["studio_project_type_catalog", "studio_multi_project_list", "studio_multi_project_create", "studio_multi_project_open", "studio_multi_project_close", "studio_multi_project_info", "studio_multi_project_validate", "studio_multi_project_snapshot", "studio_multi_project_export_plan", "studio_multi_project_asset_list", "studio_multi_project_asset_get", "studio_multi_project_asset_create", "studio_multi_project_asset_update", "studio_multi_project_asset_delete", "studio_multi_project_relation_add", "studio_multi_project_relation_list", "studio_multi_project_dependency_graph", "studio_multi_project_template_instantiate", "studio_multi_project_asset_import_file", "studio_multi_project_resource_pack_export"],
             "registeredToolCount": len(tool_catalog),
             "runtimeConnection": "Optional --connection-file points to the local authenticated Fabric Companion descriptor. Runtime tools return runtime_unavailable without it.",
             "runtimeGenerationBoundary": "The domain asset registry supports typed project data, relations and templates. Runtime generation remains available only where a backend explicitly implements it; the V0.1 compiler currently generates its creature pipeline.",
@@ -835,6 +835,29 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
     def studio_multi_project_dependency_graph() -> dict[str, Any]:
         """Read the active project's dependency graph and detect cycles."""
         return multi_projects.dependency_graph()
+
+
+
+    @register("project_types", build_action)
+    def studio_multi_project_asset_import_file(
+        asset_kind: str,
+        object_id: str,
+        name: str,
+        source_path: str,
+        destination_relative_path: str,
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Import a PNG/JSON/OGG/etc. workspace file into a Resource Pack project and track its hash."""
+        return multi_projects.import_asset_file(asset_kind, object_id, name, source_path, destination_relative_path, confirm)
+
+    @register("project_types", build_action)
+    def studio_multi_project_resource_pack_export(
+        pack_format: Annotated[int, Field(ge=1, le=10000)],
+        description: Annotated[str, Field(min_length=1, max_length=256)],
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Build a real Resource Pack ZIP from tracked files; pack_format must be supplied explicitly."""
+        return multi_projects.export_resource_pack(pack_format, description, confirm)
 
     @register("project_types", build_action)
     def studio_multi_project_template_instantiate(
