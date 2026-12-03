@@ -14,6 +14,7 @@ from pydantic import Field, StrictBool
 from . import REPO_ROOT
 from .workspace import ProjectWorkspace
 from .domain_assets import DomainAssetStore, DOMAIN_KINDS
+from .project_ir import ProjectIRStore, RELATION_TYPES
 from .ai_templates import TemplateRegistry
 from .runtime_tools import register_live_debugger_tools
 from .god_mode_tools import register_god_mode_tools
@@ -83,7 +84,8 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
             "supported": {
                 "project": ["list", "create V0.1 creature project", "open", "close", "inspect", "validate", "snapshot"],
                 "project_types": ["Resource Pack project lifecycle", "Adventure project lifecycle", "Modpack project lifecycle", "42 domain collections", "typed relations", "template instantiation", "snapshot", "export planning", "Resource Pack file import and ZIP export"],
-                "domain_assets": ["typed CRUD for 42 object collections", "stable object IDs", "object revisions", "explicit relations", "dependency graph", "template instantiation"],
+                "domain_assets": ["typed CRUD for 42 object collections", "stable object IDs", "object revisions", "24 typed relations", "dependency graph", "template instantiation"],
+                "project_ir": ["canonical studio.project.json", "Studio Kernel ObjectRegistry validation", "legacy project.assets.json migration", "typed project metadata and target version"],
                 "creature": ["list", "get", "approval_gated_patch"],
                 "blockbench": ["inspect", "safe import and bind", "roundtrip verification"],
                 "pipeline": ["in_memory_compile", "generate_fabric_project", "generated_file_diff", "verified_gradle_build"],
@@ -92,20 +94,29 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
                 "runtime_plane": ["11 typed Live Game Debugger tools", "5 read-only AI God Mode discovery/planning tools"],
             },
             "runtime_generation_gaps": {
-                "standalone_items": "Project data and templates are editable; standalone Fabric item registration/code generation is not wired to the V0.1 compiler.",
-                "blocks": "Project data and templates are editable; block registration, states, models and loot generation are not wired.",
+                "standalone_items": "Basic Item registration, item model/client-item JSON and English names are generated. Custom item subclasses, components, food, tools and behavior hooks remain unsupported.",
+                "blocks": "Basic Block registration, BlockItem, blockstate/model/client-item JSON and English names are generated. Custom block classes, complex states, block entities and bespoke textures remain unsupported.",
                 "multiple_entities": "The V0.1 creature compiler still supports one creature per generated project.",
-                "recipes": "Recipe objects/templates are editable; recipe JSON/source generation is not wired.",
-                "quests_advancements": "Quest, objective, dialogue and advancement data can be stored; quest runtime and progression persistence are not wired.",
-                "worldgen_structures": "Worldgen and structure data can be stored; Fabric feature/structure registration and export are not wired.",
+                "recipes": "Native recipe JSON is emitted from properties.json/definition. Validation is structural; recipe-type-specific schema validation and automatic recipe synthesis remain unsupported.",
+                "loot_tables": "Native loot-table JSON is emitted from properties.json/definition with basic type/pools checks; complete loot-table schema validation is not yet implemented.",
+                "advancements": "Native advancement JSON is emitted with criteria/trigger checks. Custom criteria, quest progression runtime and persistence remain unsupported.",
+                "worldgen_structures": "Structure Studio exports gzip-compressed Java structure NBT into a Data Pack for exact registered Minecraft versions. Worldgen feature/biome registration and custom structure generation remain unsupported.",
                 "gui_menus": "GUI layout data can be stored; ScreenHandler and Screen runtime code is not wired.",
                 "sounds_particles": "Sound and particle objects can be stored; asset registration/runtime event generation is not wired.",
-                "language_tags_loot_config": "These objects can be stored and related; target-format generation is not wired.",
+                "language_tags_loot_config": "English item/block language entries and loot-table JSON are generated. General tags and configuration backends remain unsupported.",
                 "runtime_animation_compilation": "Blockbench animation source is preserved; runtime animation compilation is not included.",
                 "live_runtime": "Typed tools are registered; they require a compatible Fabric Companion connection.json and matching advertised capabilities.",
                 "god_mode": "Command search, Brigadier inspection, syntax validation and preview-only risk planning are exposed; arbitrary command execution is disabled.",
             },
             "domainModel": domain_store.catalog(),
+            "projectIR": {
+                "manifest": "studio.project.json",
+                "schema": "studio-mcp/schemas/project-ir-v1.schema.json",
+                "objectKinds": len(DOMAIN_KINDS),
+                "relationTypes": len(RELATION_TYPES),
+                "typedKernelRegistry": "studio_kernel.ObjectRegistry",
+                "legacyMigration": "project.assets.json -> studio.project.json with a retained migration snapshot",
+            },
             "templateLibrary": {"path": "studio-mcp/catalog/mod-templates-v1.json", "templateCount": 21, "categories": ["items", "blocks", "mobs", "quests", "effects", "guis", "recipes", "worldgen"]},
             "aiTemplateLibrary": {"path": "studio-mcp/catalog/ai-templates-v1.json", "templateCount": ai_templates.count, "tools": ["studio_ai_template_list", "studio_ai_template_get", "studio_ai_task_route", "studio_ai_template_capabilities", "studio_ai_task_prepare"]},
             "runtimeTools": ["mms_game_status", "mms_list_nearby_entities", "mms_inspect_entity", "mms_inspect_block", "mms_read_entity_attributes", "mms_move_player", "mms_look_player", "mms_stop_player", "mms_set_entity_attribute", "mms_reset_entity_attributes", "mms_trigger_animation"],
@@ -357,6 +368,45 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
     def studio_domain_asset_summary() -> dict[str, Any]:
         """Summarize the active project's multi-domain assets and relationships."""
         return domain_store.summary()
+
+    @register("platform", read_only)
+    def studio_project_ir_inspect(
+        limit: Annotated[int, Field(ge=1, le=500)] = 100,
+    ) -> dict[str, Any]:
+        """Inspect the canonical Project IR and its Studio Kernel typed object registry."""
+        manifest = domain_store._load()
+        project_ir = ProjectIRStore.to_ir(manifest)
+        objects = list(project_ir.object_registry.objects)
+        return {
+            "status": "ok",
+            "schemaVersion": project_ir.schema_version,
+            "projectId": project_ir.project_id,
+            "projectType": project_ir.project_type.value,
+            "revision": project_ir.revision,
+            "target": dict(project_ir.target),
+            "objectCount": len(objects),
+            "collectionCounts": {kind: len(rows) for kind, rows in manifest["assets"].items() if rows},
+            "objects": [
+                {
+                    "objectId": item.object_id,
+                    "kind": item.kind,
+                    "objectRevision": item.object_revision,
+                    "localizedName": dict(item.localized_name),
+                    "source": item.source.source_type.value,
+                    "properties": dict(item.properties),
+                }
+                for item in objects[:limit]
+            ],
+            "relations": [
+                {
+                    "sourceObjectId": item.source_object_id,
+                    "targetObjectId": item.target_object_id,
+                    "relationType": item.relation_type.value,
+                }
+                for item in project_ir.object_registry.relations
+            ],
+            "truncated": len(objects) > limit,
+        }
 
     @register("assets", read_only)
     def studio_domain_asset_list(
