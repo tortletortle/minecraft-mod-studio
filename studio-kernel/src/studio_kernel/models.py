@@ -78,7 +78,7 @@ class ContextClass(str, Enum):
 
 def validate_object_id(value: str, field_name: str = "objectId") -> str:
     """Require stable, lowercase kebab-case IDs (no paths or display names)."""
-    if not isinstance(value, str) or not _OBJECT_ID_RE.fullmatch(value):
+    if not isinstance(value, str) or not 2 <= len(value) <= 96 or not _OBJECT_ID_RE.fullmatch(value):
         raise ValueError(
             "{} must be a lowercase kebab-case identifier (for example, "
             "'entity-void-scout')".format(field_name)
