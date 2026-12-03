@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 import sys
 import tempfile
@@ -248,7 +249,7 @@ class MultiProjectTests(ExtendedFeatureFixture):
         self.assertEqual("approval_required", blocked["status"])
         exported = self.projects.export_modrinth_modpack("test-version", confirm=True)
         self.assertEqual("exported", exported["status"])
-        archive = self.root / exported["archive"]
+        archive = self.root / exported["outputPath"]
         with zipfile.ZipFile(archive) as zf:
             self.assertIn("modrinth.index.json", zf.namelist())
 
