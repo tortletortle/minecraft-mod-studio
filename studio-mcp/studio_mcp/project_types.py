@@ -1090,6 +1090,8 @@ class MultiProjectManager:
         for asset in data["assets"].get("modpack_entries", []):
             props = asset["properties"]
             providers = props.get("providers", [])
+            if not isinstance(providers, list):
+                raise ValueError("invalid provider list in Modpack entry " + asset["id"])
             if "modrinth" not in providers:
                 continue
             entry_path = _safe_instance_path(props.get("path", ""))
@@ -1179,6 +1181,8 @@ class MultiProjectManager:
         for asset in data["assets"].get("modpack_entries", []):
             props = asset["properties"]
             providers = props.get("providers", [])
+            if not isinstance(providers, list):
+                raise ValueError("invalid provider list in Modpack entry " + asset["id"])
             if "curseforge" not in providers:
                 continue
             project_id = props.get("curseforgeProjectId")
@@ -1189,8 +1193,14 @@ class MultiProjectManager:
             if key in seen:
                 raise ValueError("duplicate CurseForge project/file pair")
             seen.add(key)
-            files.append({"projectID": project_id, "fileID": file_id, "required": props.get("required", True) is True})
-        if not files and not self._modpack_overrides(path, data):
+            required = props.get("required", True)
+            if type(required) is not bool:
+                raise ValueError("invalid required flag in CurseForge entry " + asset["id"])
+            files.append({"projectID": project_id, "fileID": file_id, "required": required})
+        overrides = self._modpack_overrides(path, data)
+        if any(not archive_name.startswith("overrides/") for _file_path, archive_name in overrides):
+            raise ValueError("CurseForge export supports overrides/ only; client-overrides and server-overrides are Modrinth-specific")
+        if not files and not overrides:
             raise ValueError("CurseForge export requires at least one mod entry or override file")
         loader_prefix = {"fabric": "fabric-loader", "forge": "forge", "neoforge": "neoforge"}.get(loader)
         if loader_prefix is None:
@@ -1207,7 +1217,6 @@ class MultiProjectManager:
                 "modLoaders": [{"id": loader_prefix + "-" + loader_version, "primary": True}],
             },
         }
-        overrides = self._modpack_overrides(path, data)
         exports = path.parent / "exports"
         exports.mkdir(parents=True, exist_ok=True)
         safe_version = re.sub(r"[^A-Za-z0-9_.-]+", "_", version)
