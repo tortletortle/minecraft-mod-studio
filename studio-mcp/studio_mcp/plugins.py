@@ -62,6 +62,14 @@ class PluginRegistry:
     def validate_manifest(self, manifest: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(manifest, dict):
             raise ValueError("plugin manifest must be an object")
+        allowed_fields = {
+            "pluginId", "version", "name", "description", "author",
+            "apiVersion", "domains", "capabilities", "permissions",
+            "dependencies", "compatibility",
+        }
+        unknown_fields = set(manifest) - allowed_fields
+        if unknown_fields:
+            raise ValueError("unknown plugin manifest fields: " + ", ".join(sorted(map(str, unknown_fields))))
         self._reject_executable_payload(manifest)
         plugin_id = manifest.get("pluginId")
         version = manifest.get("version")
@@ -69,8 +77,11 @@ class PluginRegistry:
             raise ValueError("pluginId is invalid")
         if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
             raise ValueError("plugin version must be SemVer")
-        if not isinstance(manifest.get("name"), str) or not manifest["name"].strip():
-            raise ValueError("plugin name is required")
+        if not isinstance(manifest.get("name"), str) or not manifest["name"].strip() or len(manifest["name"]) > 120:
+            raise ValueError("plugin name must contain 1-120 characters")
+        api_version = manifest.get("apiVersion", "1.0")
+        if not isinstance(api_version, str) or not re.fullmatch(r"[0-9]+\\.[0-9]+", api_version):
+            raise ValueError("plugin apiVersion must be major.minor")
         domains = manifest.get("domains", [])
         if not isinstance(domains, list) or any(domain not in DOMAIN_KINDS for domain in domains):
             raise ValueError("plugin contains unknown domain declarations")
@@ -81,20 +92,41 @@ class PluginRegistry:
         if not isinstance(permissions, list) or any(item not in ALLOWED_PERMISSIONS for item in permissions):
             raise ValueError("plugin requests an unknown permission")
         dependencies = manifest.get("dependencies", [])
-        if not isinstance(dependencies, list) or any(not isinstance(item, dict) or not isinstance(item.get("pluginId"), str) for item in dependencies):
-            raise ValueError("plugin dependencies must declare pluginId")
+        if not isinstance(dependencies, list):
+            raise ValueError("plugin dependencies must be an array")
+        normalized_dependencies = []
+        seen_dependencies = set()
+        for dependency in dependencies:
+            if not isinstance(dependency, dict) or set(dependency) - {"pluginId", "version"}:
+                raise ValueError("plugin dependencies may contain only pluginId and version")
+            dependency_id = dependency.get("pluginId")
+            dependency_version = dependency.get("version")
+            if not isinstance(dependency_id, str) or not PLUGIN_ID.fullmatch(dependency_id):
+                raise ValueError("plugin dependency pluginId is invalid")
+            if dependency_id == plugin_id or dependency_id in seen_dependencies:
+                raise ValueError("plugin dependencies must be unique and cannot depend on themselves")
+            if dependency_version is not None and (
+                not isinstance(dependency_version, str)
+                or not re.fullmatch(r"\\d+\\.\\d+\\.\\d+", dependency_version)
+            ):
+                raise ValueError("plugin dependency version must be SemVer")
+            seen_dependencies.add(dependency_id)
+            normalized_dependencies.append({"pluginId": dependency_id, **({"version": dependency_version} if dependency_version else {})})
+        compatibility = manifest.get("compatibility", {})
+        if not isinstance(compatibility, dict):
+            raise ValueError("plugin compatibility must be an object")
         return {
             "pluginId": plugin_id,
             "version": version,
             "name": manifest["name"].strip()[:120],
             "description": str(manifest.get("description", ""))[:1000],
             "author": str(manifest.get("author", ""))[:120],
-            "apiVersion": str(manifest.get("apiVersion", "1.0")),
+            "apiVersion": api_version,
             "domains": sorted(set(domains)),
             "capabilities": sorted(set(capabilities)),
             "permissions": sorted(set(permissions)),
-            "dependencies": copy.deepcopy(dependencies),
-            "compatibility": copy.deepcopy(manifest.get("compatibility", {})),
+            "dependencies": normalized_dependencies,
+            "compatibility": copy.deepcopy(compatibility),
             "enabled": False,
             "grantedPermissions": [],
             "source": {"type": "data_only_manifest", "sha256": hashlib.sha256(json.dumps(manifest, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()},
@@ -133,7 +165,16 @@ class PluginRegistry:
             existing = next((p for p in data["plugins"] if p["pluginId"] == normalized["pluginId"]), None)
             if existing:
                 return {"status": "conflict", "reason": "plugin_id_already_installed", "pluginId": normalized["pluginId"]}
-            missing = [d["pluginId"] for d in normalized["dependencies"] if not any(p["pluginId"] == d["pluginId"] and p["enabled"] for p in data["plugins"])]
+            missing = [
+                dependency["pluginId"]
+                for dependency in normalized["dependencies"]
+                if not any(
+                    installed["pluginId"] == dependency["pluginId"]
+                    and installed["enabled"]
+                    and (dependency.get("version") is None or installed["version"] == dependency["version"])
+                    for installed in data["plugins"]
+                )
+            ]
             if missing:
                 return {"status": "blocked", "reason": "missing_plugin_dependencies", "dependencies": missing}
             data["plugins"].append(normalized)
@@ -157,7 +198,9 @@ class PluginRegistry:
                     dependency["pluginId"]
                     for dependency in plugin["dependencies"]
                     if not any(
-                        installed["pluginId"] == dependency["pluginId"] and installed["enabled"]
+                        installed["pluginId"] == dependency["pluginId"]
+                        and installed["enabled"]
+                        and (dependency.get("version") is None or installed["version"] == dependency["version"])
                         for installed in data["plugins"]
                     )
                 ]
