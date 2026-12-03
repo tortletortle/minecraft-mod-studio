@@ -37,6 +37,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel
 
 from studio_telemetry import Telemetry, sanitize
+from studio_store import StudioStore
 
 
 class ToolReply(BaseModel):
@@ -57,6 +58,7 @@ SERVER_INSTRUCTIONS = (
 
 def build_server(telemetry_path: Path | None = None) -> MCPServer:
     telemetry = Telemetry(telemetry_path)
+    store = StudioStore()
     server = MCPServer("Minecraft Mod Studio Tools", instructions=SERVER_INSTRUCTIONS)
 
     read_only = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
@@ -83,27 +85,21 @@ def build_server(telemetry_path: Path | None = None) -> MCPServer:
         return decorator
 
     def stub(category: str, args: dict[str, Any]) -> ToolReply:
-        """Record a planned (not-yet-implemented) call and return a stub reply."""
+        """Execute a StudioStore operation and record its outcome."""
         name = sys._getframe(1).f_code.co_name
         safe = sanitize(dict(args))
         started = time.perf_counter()
-        telemetry.record(
-            category,
-            name,
-            safe,
-            status="not_implemented",
-            duration_ms=(time.perf_counter() - started) * 1000.0,
-        )
-        return ToolReply(
-            result={
-                "status": "not_implemented",
-                "tool": name,
-                "category": category,
-                "planned": True,
-                "received": safe,
-                "note": "工具已预先设计，执行逻辑待实现（stub）。",
-            }
-        )
+        try:
+            result = store.dispatch(category, name, safe)
+        except Exception as exc:  # noqa: BLE001 - surfaced to MCP client
+            telemetry.record(category, name, safe, status="error",
+                             duration_ms=(time.perf_counter() - started) * 1000.0,
+                             error=str(exc))
+            raise ToolError(f"{name} failed: {exc}") from exc
+        status = result.get("status", "ok") if isinstance(result, dict) else "ok"
+        telemetry.record(category, name, safe, status=status,
+                         duration_ms=(time.perf_counter() - started) * 1000.0)
+        return ToolReply(result={"tool": name, "category": category, **result})
 
     def respond(category: str, args: dict[str, Any], compute) -> ToolReply:
         """Run an implemented meta-tool and record its call."""

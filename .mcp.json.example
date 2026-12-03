@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "minecraft-mod-studio": {
+      "command": "python",
+      "args": ["-B", "runtime-companion/tools/studio_mcp.py"],
+      "env": {
+        "MMS_STUDIO_PROJECT_PATH": "./.mms/project.json",
+        "MMS_STUDIO_TELEMETRY": "on",
+        "MMS_STUDIO_TELEMETRY_DIR": "./.mms/telemetry"
+      }
+    }
+  }
+}
