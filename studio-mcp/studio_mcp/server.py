@@ -113,7 +113,7 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
             "structureTools": ["studio_structure_create", "studio_structure_inspect", "studio_structure_place_block", "studio_structure_remove_block", "studio_structure_add_room", "studio_structure_connect_rooms", "studio_structure_validate", "studio_structure_room_graph", "studio_structure_export_plan"],
             "pluginSdk": {"mode": "data_only", "executesPluginCode": False, "permissionGrant": "explicit_allowlisted"},
             "structureStudio": {"mode": "voxel_and_room_graph_data", "minecraftNbtExport": "not_implemented"},
-            "multiProjectTools": ["studio_project_type_catalog", "studio_multi_project_list", "studio_multi_project_create", "studio_multi_project_open", "studio_multi_project_close", "studio_multi_project_info", "studio_multi_project_validate", "studio_multi_project_snapshot", "studio_multi_project_export_plan", "studio_multi_project_asset_list", "studio_multi_project_asset_get", "studio_multi_project_asset_create", "studio_multi_project_asset_update", "studio_multi_project_asset_delete", "studio_multi_project_relation_add", "studio_multi_project_relation_list", "studio_multi_project_dependency_graph", "studio_multi_project_template_instantiate", "studio_multi_project_asset_import_file", "studio_multi_project_resource_pack_export", "studio_multi_project_adventure_datapack_export"],
+            "multiProjectTools": ["studio_project_type_catalog", "studio_multi_project_list", "studio_multi_project_create", "studio_multi_project_open", "studio_multi_project_close", "studio_multi_project_info", "studio_multi_project_validate", "studio_multi_project_snapshot", "studio_multi_project_export_plan", "studio_multi_project_asset_list", "studio_multi_project_asset_get", "studio_multi_project_asset_create", "studio_multi_project_asset_update", "studio_multi_project_asset_delete", "studio_multi_project_relation_add", "studio_multi_project_relation_list", "studio_multi_project_dependency_graph", "studio_multi_project_template_instantiate", "studio_multi_project_asset_import_file", "studio_multi_project_resource_pack_export", "studio_multi_project_adventure_datapack_export", "studio_multi_project_modpack_entry_add", "studio_multi_project_modrinth_export", "studio_multi_project_curseforge_export"],
             "resourcePackFileRules": {"textures": "PNG", "models": "JSON", "sounds": "OGG", "particles": "JSON", "languages": "JSON", "fonts": "JSON", "shaders": "FSH/VSH/GLSL", "atlases": "JSON"},
             "resourcePackFormatMetadata": {"modern": ["min_format", "max_format"], "legacy": ["pack_format"]},
             "adventureDataPack": {"rawImportedFilesZipExport": "available", "customQuestNpcDialogueRuntime": "not_implemented"},
@@ -879,6 +879,48 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
     ) -> dict[str, Any]:
         """Build an Adventure Data Pack ZIP from imported vanilla resources; custom quest runtime is not generated."""
         return multi_projects.export_adventure_datapack(description, format_mode, pack_format, min_format, max_format, confirm)
+
+
+
+    @register("project_types", build_action)
+    def studio_multi_project_modpack_entry_add(
+        object_id: str,
+        name: str,
+        provider: str,
+        path: str = "",
+        sha1: str = "",
+        sha512: str = "",
+        downloads: list[str] | None = None,
+        file_size: Annotated[int, Field(ge=0)] = 0,
+        curseforge_project_id: Annotated[int, Field(ge=1)] | None = None,
+        curseforge_file_id: Annotated[int, Field(ge=1)] | None = None,
+        required: StrictBool = True,
+        client: str = "required",
+        server: str = "required",
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Add a Modrinth/CurseForge mod entry with required hashes, download URLs or provider IDs."""
+        return multi_projects.add_modpack_entry(
+            object_id, name, provider, path, sha1, sha512, downloads, file_size,
+            curseforge_project_id, curseforge_file_id, required, client, server, confirm,
+        )
+
+    @register("project_types", build_action)
+    def studio_multi_project_modrinth_export(
+        version_id: str,
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Export a Modrinth .mrpack using validated hashes, allowed HTTPS URLs and override files."""
+        return multi_projects.export_modrinth_modpack(version_id, confirm)
+
+    @register("project_types", build_action)
+    def studio_multi_project_curseforge_export(
+        version: str,
+        author: str,
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Export a CurseForge manifest ZIP using project/file IDs and tracked overrides."""
+        return multi_projects.export_curseforge_modpack(version, author, confirm)
 
     @register("project_types", build_action)
     def studio_multi_project_template_instantiate(
