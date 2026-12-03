@@ -820,7 +820,7 @@ class MultiProjectManager:
     def export_resource_pack(
         self,
         description: str,
-        format_mode: str = "modern",
+        format_mode: str = "auto",
         pack_format: int | None = None,
         min_format: list[int] | None = None,
         max_format: list[int] | None = None,
