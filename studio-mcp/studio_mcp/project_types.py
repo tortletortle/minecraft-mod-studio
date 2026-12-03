@@ -382,8 +382,22 @@ class MultiProjectManager:
         asset_file_count = 0
         if assets_source.is_dir():
             assets_target = folder / "assets"
-            shutil.copytree(assets_source, assets_target, symlinks=False)
-            asset_file_count = sum(1 for item in assets_target.rglob("*") if item.is_file() and not item.is_symlink())
+            assets_target.mkdir(parents=True, exist_ok=True)
+            project_root = path.parent.resolve()
+            for source_file in assets_source.rglob("*"):
+                if source_file.is_symlink():
+                    raise ValueError("project asset snapshots do not follow symbolic links")
+                resolved_source = source_file.resolve()
+                if not resolved_source.is_relative_to(project_root):
+                    raise ValueError("project asset path escapes its project directory")
+                relative_asset = source_file.relative_to(assets_source)
+                target_file = assets_target / relative_asset
+                if source_file.is_dir():
+                    target_file.mkdir(parents=True, exist_ok=True)
+                elif source_file.is_file():
+                    target_file.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source_file, target_file)
+                    asset_file_count += 1
         manifest = {
             "createdAt": _utc(),
             "projectId": data["projectId"],
