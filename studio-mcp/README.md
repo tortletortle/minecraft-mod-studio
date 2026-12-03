@@ -21,7 +21,7 @@
 | Plugin SDK | 数据型插件安装、权限、启停和依赖管理（不执行插件代码） |
 | 遥测 | 工具调用、耗时、错误、重复调用分析；不保存原始参数值 |
 
-当前注册 103 个工具接口（87 个主服务器工具 + 11 个 Live Debugger + 5 个 God Mode）。完整功能域和状态见 docs/MCP_FULL_FEATURE_SURFACE_ZH.md。
+当前注册 104 个工具接口（88 个主服务器工具 + 11 个 Live Debugger + 5 个 God Mode）。完整功能域和状态见 docs/MCP_FULL_FEATURE_SURFACE_ZH.md。
 
 ## 安装依赖
 
@@ -86,9 +86,9 @@ Claude Desktop：
 
 快照会同时复制 V0.1 项目 JSON、Blockbench 模型和 project.assets.json。扩展对象与现有 creature.json 并存；它们尚未全部接入当前 Fabric compiler。
 
-## Resource Pack 文件导入与导出
+## Resource Pack 与 Adventure 文件导入/导出
 
-先用 studio_multi_project_asset_import_file 导入文件，目标路径必须符合 assets/<namespace>/<folder>/<file>，并与资源类型和扩展名匹配。导入文件会记录 SHA-256；导出前会校验文件存在性、路径边界和哈希。随后调用 studio_multi_project_resource_pack_export，明确提供目标版本对应的 min_format/max_format（现代格式）或 pack_format（旧格式）以及描述，即可生成 ZIP。MMS 不会根据 Minecraft 版本字符串猜测 pack_format。
+先用 studio_multi_project_asset_import_file 导入文件。Resource Pack 路径必须符合 assets/<namespace>/<folder>/<file>；Adventure Data Pack 路径必须符合 data/<namespace>/<folder>/<file>（tags 还需分类子目录），并与资源类型和扩展名匹配。导入文件会记录 SHA-256；导出前会校验文件存在性、路径边界和哈希。Resource Pack 使用 studio_multi_project_resource_pack_export；Adventure 使用 studio_multi_project_adventure_datapack_export。Minecraft 1.21.9+ / 26.x 提供 min_format/max_format，旧版本使用 pack_format。MMS 不会根据 Minecraft 版本字符串猜测 pack_format。
 
 ## Structure Studio 与 Plugin SDK
 
