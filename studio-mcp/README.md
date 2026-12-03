@@ -109,7 +109,7 @@ Plugin SDK 采用数据型 manifest：插件默认禁用，权限必须显式从
 ## 重要的后端边界
 
 - 42 类项目对象统一保存和维护；基础 Item、Block、Recipe、Loot Table、Advancement 生成已接入，其他领域仍以各自后端状态为准。
-- 当前 V0.1 compiler 的实际生成范围仍以 creature 项目为主。
+- 当前编译流程由 V0.1 creature compiler 与 Project IR domain generator 合并输出；已接入基础 Item / Block Java 注册、客户端模型资源、Recipe / Loot Table / Advancement 原生 JSON。其他领域仍需独立后端。
 - 21 个模组模板保留原始 supportLevel；原模板标记 source_generated 不代表已迁入 V0.1 compiler。
 - AI 模板的能力发现不授予权限。
 - Live Debugger / God Mode 工具需要真实兼容的 Fabric Companion；没有连接时明确返回 runtime_unavailable。
