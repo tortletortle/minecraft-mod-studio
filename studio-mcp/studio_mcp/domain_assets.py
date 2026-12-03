@@ -14,7 +14,7 @@ from typing import Any
 
 
 DOMAIN_KINDS = (
-    "items", "blocks", "entities", "recipes", "textures", "models", "animations",
+    "items", "blocks", "entities", "mobs", "recipes", "textures", "models", "animations",
     "sounds", "particles", "tags", "loot_tables", "advancements", "effects",
     "mechanics", "behaviors", "state_machines", "guis", "worldgen", "structures",
     "quests", "objectives", "npcs", "dialogues", "locations", "journal_entries",
@@ -179,7 +179,8 @@ class DomainAssetStore:
             "domains": [
                 {"id": "items", "name": "Items", "projectTypes": ["mod"], "runtimeBackend": "fabric"},
                 {"id": "blocks", "name": "Blocks", "projectTypes": ["mod"], "runtimeBackend": "fabric"},
-                {"id": "entities", "name": "Entities and mobs", "projectTypes": ["mod"], "runtimeBackend": "fabric"},
+                {"id": "entities", "name": "Entities", "projectTypes": ["mod"], "runtimeBackend": "fabric"},
+                {"id": "mobs", "name": "Mobs", "projectTypes": ["mod", "adventure"], "runtimeBackend": "fabric-entity"},
                 {"id": "recipes", "name": "Recipes", "projectTypes": ["mod"], "runtimeBackend": "fabric"},
                 {"id": "textures", "name": "Textures", "projectTypes": ["mod", "resource"], "runtimeBackend": "resource-pack"},
                 {"id": "models", "name": "Models", "projectTypes": ["mod", "resource"], "runtimeBackend": "blockbench"},
