@@ -2,15 +2,15 @@
 
 > 开发基线：feature/studio-mcp-v0.2
 > 产品主线：V0.1 / Java / Fabric / Minecraft 26.2
-> 本文区分“可编辑项目数据”“实际后端生成”“运行时能力”，不把工具注册等同于产品验收。当前 MCP 注册 108 个工具接口（92 个主服务器工具、11 个 Live Debugger、5 个 God Mode）。
+> 本文区分“可编辑项目数据”“实际后端生成”“运行时能力”，不把工具注册等同于产品验收。当前 MCP 注册 110 个工具接口（94 个主服务器工具、11 个 Live Debugger、5 个 God Mode）。
 
 ## 1. 当前实现的功能面
 
 | 功能面 | 当前代码入口 | 当前覆盖 |
 |---|---|---|
 | 项目与内核 | studio-mcp/studio_mcp/workspace.py、studio-kernel/ | V0.1 项目创建/打开/关闭/校验/快照；ProjectPatch 预览、审批、应用、读回 |
-| 多项目类型 | studio_mcp/project_types.py | Resource Pack、Adventure、Modpack 独立创建/打开/关闭/校验/快照；42 类对象 CRUD、关系、依赖图、模板实例化和导出计划 |
-| 多领域对象 | studio_mcp/domain_assets.py | 42 类对象集合、稳定 ID、对象 Revision、关系、依赖图、持久化 |
+| 多项目类型 | studio_mcp/project_types.py | Resource Pack、Adventure、Modpack 独立生命周期；统一 Project IR、42 类对象 CRUD、关系、依赖图、模板实例化和导出 |
+| 多领域对象 | studio_mcp/domain_assets.py、studio_mcp/project_ir.py | 42 类对象集合进入统一 studio.project.json；Studio Kernel ObjectRegistry 校验、稳定 ID、对象 Revision、24 种关系、依赖图 |
 | 模组资源模板 | catalog/mod-templates-v1.json | 从历史 PR #24 接入 21 个双语模板 |
 | AI 工作流模板 | catalog/ai-templates-v1.json、studio_mcp/ai_templates.py | 从历史 PR #21 接入 7 个工作流模板、双语路由、类型化输入绑定、能力检查 |
 | Blockbench | V0.1 Blockbench adapter | 模型检查、受支持 .bbmodel 导入/绑定、往返 |
@@ -42,7 +42,7 @@ triggers, conditions, rewards, narrative_variables, configs, functions, datapack
 resource_packs, modpack_entries, languages, fonts, shaders, atlases, item_models,
 block_states, sound_definitions
 
-这些对象通过 project.assets.json 作为 V0.1 项目的版本化扩展数据保存，支持通用 CRUD、显式关系、模板实例化和 Revision 检查。V0.1 creature.json 仍是当前 Fabric 生物编译器的权威输入；扩展对象目前不会被自动转成 Java/资源文件。
+所有项目类型统一使用 studio.project.json 保存 42 类对象集合、对象属性、Revision、来源、时间戳和关系；Studio Kernel 的 ProjectObject / ObjectRegistry 对持久化数据执行类型化校验。V0.1 creature.json 仍是生物编译器的权威输入，但不再单独维护 project.assets.json；旧 project.assets.json 首次读取时迁移到统一 IR，并保留一次迁移快照。
 
 ## 4. 模板层
 
@@ -99,23 +99,23 @@ AI 模板与资源模板是两个独立目录：前者规定任务工作流、�
 |---|---|---|
 | Creature | 可用 | 有生成实现 |
 | Blockbench model | 可用 | 生物模型支持范围内可生成 |
-| Items / Blocks | 可编辑 | 未接入独立注册生成 |
-| Recipes / Loot / Tags / Advancements | 可编辑 | 未接入 |
+| Items / Blocks | 可编辑 | 基础 Item / Block 注册、BlockItem、模型/方块状态/客户端物品 JSON、英文语言生成已接入；自定义行为、复杂方块状态和自定义纹理流水线未完成 |
+| Recipes / Loot / Advancements | 可编辑 | 从 properties.json / definition 输出原生 JSON；当前为结构级校验，尚无完整类型 Schema / 自动合成 |
 | Effects / Mechanics / Behavior | 可编辑；部分纯逻辑模块已迁入 | 运行时接线不完整 |
 | Animation | 源数据可保留 | GeckoLib 动画编译未接入 |
-| Worldgen / Structures | 可编辑 | 未接入 |
-| Quests / NPC / Dialogue / GUI | 可编辑 | 未接入 |
-| Sounds / Particles / Configs | 可编辑 | 未接入 |
+| Worldgen / Structures | 可编辑 | Structure Studio 可导出 26.2 原生 NBT + Data Pack；Worldgen 注册和自动结构生成未接入 |
+| Quests / NPC / Dialogue / GUI | 可编辑 | 自定义任务/NPC/对话/GUI 运行时代码未接入 |
+| Sounds / Particles / Configs | 可编辑 | 尚未接入完整资源/运行时后端 |
 | Resource Pack | 独立项目可用 | 原生资源文件导入与 ZIP 打包已接入；资源内容仍需按 Minecraft 规范制作 |
 | Modpack | 独立项目可用 | Modrinth .mrpack 与 CurseForge manifest ZIP 已接入；自动解析依赖、下载和启动器集成未接入 |
 
-“可编辑”表示可在项目扩展数据中保存、查询和维护；不表示能生成目标格式或在游戏中运行。
+“可编辑”表示可在统一 Project IR 中保存、查询和维护；“可生成”表示生成了目标 Java/JSON/NBT 文件；不等于已经在目标游戏版本中运行验收。
 
 ## 8. 当前待接入的主要工程模块
 
 1. 将 42 类对象逐步纳入统一 Project IR / Studio Kernel 对象注册表，而不长期依赖 sidecar。
 2. 建立每个领域的 JSON Schema、引用校验、字段范围和迁移规则。
-3. 为 Item、Block、Recipe、Effect、GUI、Worldgen、Quest 等增加独立 Fabric/Data Pack 后端。
+3. 为 Effect、GUI、Worldgen、Quest、NPC、Dialogue 等剩余领域增加独立 Fabric/Data Pack 后端。
 4. 将 Live Game Debugger / God Mode 的 Fabric Companion 运行时代码接入维护主线，并对齐桥接协议版本。
 5. 接入 AI Project Operator 的资源兼容性分析、迁移预览与事务化应用。
 6. 接入 Structure Studio、插件 SDK、资源库、UI Workbench 和发布工作流。
@@ -133,10 +133,10 @@ Modpack 项目要求明确的 Minecraft 版本、加载器和加载器版本。M
 
 ## 11. Structure Studio 与 Plugin SDK
 
-Structure Studio 当前支持最多 128×128×128 尺寸边界、256 项方块调色板、65,536 个体素、房间节点和连接关系；支持对象级 Revision 检查、结构校验和中性格式导出计划。Minecraft NBT / Data Pack 实际导出尚未接入。
+Structure Studio 支持最多 128×128×128 尺寸边界、256 项方块调色板、65,536 个体素、房间节点和连接关系；支持对象级 Revision 检查、结构校验、gzip 压缩的 Java Structure NBT 生成，以及 pack.mcmeta + data/<namespace>/structure/<id>.nbt Data Pack ZIP 导出。当前 DataVersion / Data Pack 格式精确登记 26.2（4903 / 107.1）；未知目标版本拒绝猜测。
 
 Plugin SDK 当前是数据型扩展协议：插件 manifest 声明领域、能力、依赖和权限；安装后默认禁用；只有 allowlist 中的权限可被显式授予；禁用会清空授权；卸载前检查依赖。插件代码加载与执行明确关闭。
 
 ## 12. 开发与验证约定
 
-用户负责在本地环境进行最终集成测试。本阶段先完成接口、数据模型、模块和配置，不因尚未具备完整测试环境而删减功能域。代码中必须保留明确状态：available、runtime_unavailable、unsupported、not_implemented、not_tested 等；禁止把未接入后端的对象描述成已生成或已运行。
+GitHub Actions 负责 Python / Studio Kernel 合约测试和 Fabric Gradle 构建；目标 Minecraft 26.2 的实际启动、物品/方块注册、配方/战利品/成就加载、结构放置仍需本地游戏实例验收。代码中保留 available、runtime_unavailable、unsupported、not_implemented、not_tested 等明确状态；禁止把文件生成成功描述成游戏内验收成功。
