@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .domain_assets import DOMAIN_KINDS, RELATION_TYPES, IDENTIFIER, _slug, _utc, _canonical
+from .project_ir import ProjectIRStore
 
 
 PROJECT_TYPES: dict[str, dict[str, Any]] = {
@@ -198,83 +199,23 @@ class MultiProjectManager:
                 pass
 
     def _validate_manifest(self, data: dict[str, Any], path: Path | None = None) -> list[dict[str, Any]]:
-        issues: list[dict[str, Any]] = []
-        if not isinstance(data, dict) or data.get("schemaVersion") != "1.0.0":
-            return [{"severity": "error", "code": "PROJECT_SCHEMA_UNSUPPORTED", "message": "schemaVersion must be 1.0.0"}]
-        if data.get("projectType") not in PROJECT_TYPES:
-            issues.append({"severity": "error", "code": "PROJECT_TYPE_UNSUPPORTED", "message": "projectType must be resource_pack, adventure or modpack"})
-        if not isinstance(data.get("projectId"), str) or not PROJECT_ID.fullmatch(data.get("projectId", "")):
-            issues.append({"severity": "error", "code": "PROJECT_ID_INVALID", "message": "projectId is invalid"})
-        if not isinstance(data.get("name"), str) or not data["name"].strip():
-            issues.append({"severity": "error", "code": "PROJECT_NAME_INVALID", "message": "project name is required"})
-        target = data.get("target")
-        if not isinstance(target, dict) or not isinstance(target.get("minecraftVersion"), str) or not target.get("minecraftVersion"):
-            issues.append({"severity": "error", "code": "PROJECT_TARGET_INVALID", "message": "target.minecraftVersion is required"})
-        if isinstance(target, dict) and target.get("loader", "vanilla") not in {"vanilla", "fabric", "forge", "neoforge", "quilt"}:
-            issues.append({"severity": "error", "code": "PROJECT_LOADER_INVALID", "message": "target.loader is unsupported"})
-        if isinstance(target, dict) and data.get("projectType") == "modpack" and target.get("loader", "vanilla") != "vanilla":
-            if not isinstance(target.get("loaderVersion"), str) or not re.fullmatch(r"[0-9A-Za-z.+_-]{1,48}", target["loaderVersion"]):
+        issues = ProjectIRStore.validate_manifest(data)
+        project_type = data.get("projectType") if isinstance(data, dict) else None
+        if project_type not in PROJECT_TYPES:
+            issues.append({"severity": "error", "code": "PROJECT_TYPE_UNSUPPORTED", "message": "MultiProjectManager manages resource_pack, adventure and modpack projects"})
+        target = data.get("target", {}) if isinstance(data, dict) else {}
+        loader = target.get("loader", "vanilla") if isinstance(target, dict) else "vanilla"
+        if project_type in {"resource_pack", "adventure"} and loader != "vanilla":
+            issues.append({"severity": "error", "code": "PROJECT_LOADER_UNSUPPORTED", "message": project_type + " projects must use loader=vanilla"})
+        if project_type == "modpack" and loader != "vanilla":
+            loader_version = target.get("loaderVersion") if isinstance(target, dict) else None
+            if not isinstance(loader_version, str) or not re.fullmatch(r"[0-9A-Za-z.+_-]{1,48}", loader_version):
                 issues.append({"severity": "error", "code": "LOADER_VERSION_REQUIRED", "message": "Modpack projects require a valid target.loaderVersion when a mod loader is selected"})
-        assets = data.get("assets")
-        relations = data.get("relations")
-        if not isinstance(assets, dict) or not isinstance(relations, list):
-            issues.append({"severity": "error", "code": "PROJECT_ASSETS_INVALID", "message": "assets object and relations array are required"})
-            return issues
-        ids: set[str] = set()
-        count = 0
-        for kind, rows in assets.items():
-            if kind not in DOMAIN_KINDS:
-                issues.append({"severity": "error", "code": "DOMAIN_KIND_UNKNOWN", "kind": kind})
-                continue
-            if not isinstance(rows, list):
-                issues.append({"severity": "error", "code": "DOMAIN_COLLECTION_INVALID", "kind": kind})
-                continue
-            for index, obj in enumerate(rows):
-                count += 1
-                if not isinstance(obj, dict):
-                    issues.append({"severity": "error", "code": "ASSET_INVALID", "kind": kind, "index": index})
-                    continue
-                object_id = obj.get("id")
-                if not isinstance(object_id, str) or not IDENTIFIER.fullmatch(object_id):
-                    issues.append({"severity": "error", "code": "ASSET_ID_INVALID", "kind": kind, "index": index})
-                elif object_id in ids:
-                    issues.append({"severity": "error", "code": "ASSET_ID_DUPLICATE", "objectId": object_id})
-                else:
-                    ids.add(object_id)
-                if obj.get("kind") != kind or not isinstance(obj.get("name"), str) or not isinstance(obj.get("properties"), dict):
-                    issues.append({"severity": "error", "code": "ASSET_SHAPE_INVALID", "kind": kind, "index": index})
-                try:
-                    _validate_json_value(obj.get("properties", {}), "$.assets.{}[{}]".format(kind, index))
-                except ValueError as exc:
-                    issues.append({"severity": "error", "code": "ASSET_PROPERTIES_INVALID", "kind": kind, "index": index, "message": str(exc)})
-        if count > MAX_ASSETS:
-            issues.append({"severity": "error", "code": "ASSET_LIMIT_EXCEEDED", "count": count, "limit": MAX_ASSETS})
-        if len(relations) > MAX_RELATIONS:
-            issues.append({"severity": "error", "code": "RELATION_LIMIT_EXCEEDED", "count": len(relations), "limit": MAX_RELATIONS})
-        for index, relation in enumerate(relations):
-            if not isinstance(relation, dict):
-                issues.append({"severity": "error", "code": "RELATION_INVALID", "index": index})
-                continue
-            if relation.get("type") not in RELATION_TYPES:
-                issues.append({"severity": "error", "code": "RELATION_TYPE_UNKNOWN", "index": index, "type": relation.get("type")})
-            if relation.get("from") not in ids or relation.get("to") not in ids:
-                issues.append({"severity": "error", "code": "RELATION_ENDPOINT_MISSING", "index": index, "from": relation.get("from"), "to": relation.get("to")})
         return issues
 
     def _load_path(self, path: Path) -> dict[str, Any]:
-        resolved = path.resolve()
-        if not resolved.is_relative_to(self.root):
-            raise ValueError("project manifest must remain inside the configured workspace")
-        if not resolved.is_file():
-            raise FileNotFoundError("project manifest does not exist")
-        raw = resolved.read_bytes()
-        if len(raw) > MAX_PROJECT_BYTES:
-            raise ValueError("project manifest exceeds the 32 MiB limit")
-        try:
-            data = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ValueError("project manifest is not valid UTF-8 JSON") from exc
-        issues = self._validate_manifest(data, resolved)
+        data = ProjectIRStore.load_manifest(path, self.root)
+        issues = self._validate_manifest(data, path)
         errors = [issue for issue in issues if issue["severity"] == "error"]
         if errors:
             raise ValueError("project manifest validation failed: " + json.dumps(errors[:8], ensure_ascii=False))
@@ -293,7 +234,7 @@ class MultiProjectManager:
         errors = [issue for issue in issues if issue["severity"] == "error"]
         if errors:
             raise ValueError("project update failed validation: " + json.dumps(errors[:8], ensure_ascii=False))
-        self._atomic_write(path, _canonical(data))
+        ProjectIRStore.write_manifest(path, data, self.root)
 
     def create(
         self,
@@ -367,7 +308,7 @@ class MultiProjectManager:
             raise ValueError("new project manifest is invalid: " + json.dumps(validation_errors, ensure_ascii=False))
         directory.mkdir(parents=True, exist_ok=False)
         try:
-            self._atomic_write(manifest_path, _canonical(data))
+            ProjectIRStore.write_manifest(manifest_path, data, self.root)
             for child in ("assets", "exports", "snapshots"):
                 (directory / child).mkdir(exist_ok=True)
         except Exception:
