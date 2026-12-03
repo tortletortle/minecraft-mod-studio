@@ -29,6 +29,12 @@ def _json_text(value: Any) -> str:
         raise GenerationError("Domain resource is not JSON serializable: " + str(exc)) from exc
 
 
+def _add_file(files: dict[str, str | bytes], path: str, content: str | bytes, asset_id: str) -> None:
+    if path in files:
+        raise GenerationError("domain assets produce a duplicate generated path {} (asset {})".format(path, asset_id))
+    files[path] = content
+
+
 def _resource_path(value: Any, label: str) -> str:
     if not isinstance(value, str) or not value or len(value) > 128 or not _RESOURCE_PATH.fullmatch(value):
         raise GenerationError(label + " must be a lowercase resource path without traversal segments")
@@ -241,7 +247,7 @@ def generate_domain_assets(project: dict[str, Any], project_ir: dict[str, Any]) 
 
     if normalized_items or normalized_blocks:
         package_path = "src/main/java/com/example/{}/ModDomainContent.java".format(mod_id)
-        files[package_path] = _build_registration_source(mod_id, normalized_items, normalized_blocks)
+        _add_file(files, package_path, _build_registration_source(mod_id, normalized_items, normalized_blocks), "domain-registrations")
         generated["items"] = len(normalized_items)
         generated["blocks"] = len(normalized_blocks)
 
@@ -249,33 +255,33 @@ def generate_domain_assets(project: dict[str, Any], project_ir: dict[str, Any]) 
         object_id = asset["id"]
         language["item.{}.{}".format(mod_id, object_id)] = asset["name"]
         texture = props["texture"]
-        files["src/main/resources/assets/{}/models/item/{}.json".format(mod_id, object_id)] = _json_text({
+        _add_file(files, "src/main/resources/assets/{}/models/item/{}.json".format(mod_id, object_id), _json_text({
             "parent": props["modelParent"],
             "textures": {"layer0": texture},
-        })
-        files["src/main/resources/assets/{}/items/{}.json".format(mod_id, object_id)] = _json_text({
+        }), object_id)
+        _add_file(files, "src/main/resources/assets/{}/items/{}.json".format(mod_id, object_id), _json_text({
             "model": {"type": "minecraft:model", "model": "{}:item/{}".format(mod_id, object_id)},
-        })
+        }), object_id)
 
     for asset, props in normalized_blocks:
         object_id = asset["id"]
         language["block.{}.{}".format(mod_id, object_id)] = asset["name"]
-        files["src/main/resources/assets/{}/models/block/{}.json".format(mod_id, object_id)] = _json_text({
+        _add_file(files, "src/main/resources/assets/{}/models/block/{}.json".format(mod_id, object_id), _json_text({
             "parent": "minecraft:block/cube_all",
             "textures": {"all": props["texture"]},
-        })
-        files["src/main/resources/assets/{}/blockstates/{}.json".format(mod_id, object_id)] = _json_text({
+        }), object_id)
+        _add_file(files, "src/main/resources/assets/{}/blockstates/{}.json".format(mod_id, object_id), _json_text({
             "variants": {"": {"model": "{}:block/{}".format(mod_id, object_id)}},
-        })
-        files["src/main/resources/assets/{}/items/{}.json".format(mod_id, object_id)] = _json_text({
+        }), object_id)
+        _add_file(files, "src/main/resources/assets/{}/items/{}.json".format(mod_id, object_id), _json_text({
             "model": {"type": "minecraft:model", "model": "{}:block/{}".format(mod_id, object_id)},
-        })
+        }), object_id)
 
     for asset in assets.get("recipes", []):
         path, definition = _native_definition(asset, "recipe")
         if not isinstance(definition.get("type"), str) or not _NAMESPACED_ID.fullmatch(definition["type"]):
             raise GenerationError("recipe {} must declare a namespaced type".format(asset["id"]))
-        files["src/main/resources/data/{}/recipe/{}.json".format(mod_id, path)] = _json_text(definition)
+        _add_file(files, "src/main/resources/data/{}/recipe/{}.json".format(mod_id, path), _json_text(definition), asset["id"])
         generated["recipes"] += 1
 
     for asset in assets.get("loot_tables", []):
@@ -284,7 +290,7 @@ def generate_domain_assets(project: dict[str, Any], project_ir: dict[str, Any]) 
             raise GenerationError("loot table {} must declare a namespaced type".format(asset["id"]))
         if not isinstance(definition.get("pools"), list):
             raise GenerationError("loot table {} must contain a pools array".format(asset["id"]))
-        files["src/main/resources/data/{}/loot_table/{}.json".format(mod_id, path)] = _json_text(definition)
+        _add_file(files, "src/main/resources/data/{}/loot_table/{}.json".format(mod_id, path), _json_text(definition), asset["id"])
         generated["loot_tables"] += 1
 
     for asset in assets.get("advancements", []):
@@ -297,11 +303,11 @@ def generate_domain_assets(project: dict[str, Any], project_ir: dict[str, Any]) 
                 raise GenerationError("advancement {} has an invalid criterion".format(asset["id"]))
             if not isinstance(criterion.get("trigger"), str) or not _NAMESPACED_ID.fullmatch(criterion["trigger"]):
                 raise GenerationError("advancement {} criterion {} must declare a namespaced trigger".format(asset["id"], criterion_name))
-        files["src/main/resources/data/{}/advancement/{}.json".format(mod_id, path)] = _json_text(definition)
+        _add_file(files, "src/main/resources/data/{}/advancement/{}.json".format(mod_id, path), _json_text(definition), asset["id"])
         generated["advancements"] += 1
 
     if language:
-        files["src/main/resources/assets/{}/lang/en_us.json".format(mod_id)] = _json_text(language)
+        _add_file(files, "src/main/resources/assets/{}/lang/en_us.json".format(mod_id), _json_text(language), "domain-language")
 
     unsupported = {
         kind: len(rows)
