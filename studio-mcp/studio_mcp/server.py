@@ -13,10 +13,11 @@ from pydantic import Field, StrictBool
 
 from . import REPO_ROOT
 from .workspace import ProjectWorkspace
+from .domain_assets import DomainAssetStore, DOMAIN_KINDS
 
 
 SERVER_INSTRUCTIONS = (
-    "Minecraft Mod Studio MCP operates the maintained V0.1 creature-project pipeline only. "
+    "Minecraft Mod Studio MCP operates the maintained V0.1 creature pipeline plus the versioned multi-domain project asset registry. "
     "Call studio_capabilities first. Project paths are restricted to the configured workspace. "
     "Project edits require preview then apply with confirm=true; file generation, model import, "
     "snapshots and Gradle builds also require confirm=true. Gradle executes the generated build "
@@ -31,6 +32,7 @@ def build_server(workspace: ProjectWorkspace) -> MCPServer:
     mutating = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
     build_action = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
     tool_catalog: list[str] = []
+    domain_store = DomainAssetStore(workspace)
 
     def register(category: str, annotations: ToolAnnotations):
         def decorate(function):
@@ -86,6 +88,9 @@ def build_server(workspace: ProjectWorkspace) -> MCPServer:
                 "language_tags_loot_config": "These are not independently editable V0.1 project assets.",
                 "runtime_animation_compilation": "Blockbench animation source is preserved; runtime animation compilation is not included.",
             },
+            "domainModel": domain_store.catalog(),
+            "templateLibrary": {"path": "studio-mcp/catalog/mod-templates-v1.json", "templateCount": 21, "categories": ["items", "blocks", "mobs", "quests", "effects", "guis", "recipes", "worldgen"]},
+            "runtimeGenerationBoundary": "The domain asset registry supports typed project data, relations and templates. Runtime generation remains available only where a backend explicitly implements it; the V0.1 compiler currently generates its creature pipeline.",
             "legacyPolicy": "V2.5 HTML is read-only reference material and is not used as a live backend.",
             "safety": {
                 "workspacePathBoundary": str(workspace.root),
@@ -302,6 +307,135 @@ def build_server(workspace: ProjectWorkspace) -> MCPServer:
     def studio_telemetry_analyze() -> dict[str, Any]:
         """Analyze repeated calls, hot tools, errors and unused registered tools."""
         return workspace.telemetry.analyze(tuple(tool_catalog))
+
+
+    # Multi-domain project model and template library.
+    @register("platform", read_only)
+    def studio_domain_catalog() -> dict[str, Any]:
+        """Describe all project domains, supported project types and backend boundaries."""
+        return domain_store.catalog()
+
+    @register("platform", read_only)
+    def studio_domain_asset_summary() -> dict[str, Any]:
+        """Summarize the active project's multi-domain assets and relationships."""
+        return domain_store.summary()
+
+    @register("assets", read_only)
+    def studio_domain_asset_list(
+        kind: str = "",
+        query: str = "",
+        limit: Annotated[int, Field(ge=1, le=1000)] = 200,
+    ) -> dict[str, Any]:
+        """List typed assets across the project, optionally filtered by domain kind and text."""
+        return domain_store.list_assets(kind, query, limit)
+
+    @register("assets", read_only)
+    def studio_domain_asset_get(object_id: str) -> dict[str, Any]:
+        """Read one project asset by its stable object ID."""
+        return domain_store.get_asset(object_id)
+
+    @register("assets", build_action)
+    def studio_domain_asset_create(
+        kind: str,
+        object_id: str,
+        name: str,
+        properties: dict[str, Any],
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Create a typed project asset. The operation requires explicit confirmation."""
+        if confirm is not True:
+            return {"status": "approval_required", "planned": {"kind": kind, "id": object_id, "name": name}}
+        return domain_store.create_asset(kind, object_id, name, properties)
+
+    @register("assets", build_action)
+    def studio_domain_asset_update(
+        object_id: str,
+        expected_revision: Annotated[int, Field(ge=1)],
+        name: str = "",
+        properties: dict[str, Any] | None = None,
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Update an asset using optimistic revision checking. The operation requires explicit confirmation."""
+        if confirm is not True:
+            return {"status": "approval_required", "objectId": object_id, "expectedRevision": expected_revision}
+        return domain_store.update_asset(object_id, expected_revision, name, properties)
+
+    @register("assets", build_action)
+    def studio_domain_asset_delete(
+        object_id: str,
+        expected_revision: Annotated[int, Field(ge=1)],
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Delete an asset only when its revision matches and no project relations reference it."""
+        return domain_store.delete_asset(object_id, expected_revision, confirm)
+
+    @register("assets", read_only)
+    def studio_domain_relation_list(object_id: str = "") -> dict[str, Any]:
+        """List project object relations, optionally scoped to one object."""
+        return domain_store.list_relations(object_id)
+
+    @register("assets", build_action)
+    def studio_domain_relation_add(
+        relation_type: str,
+        source_id: str,
+        target_id: str,
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Add an explicit typed relation between two existing project objects."""
+        return domain_store.add_relation(relation_type, source_id, target_id, confirm)
+
+    @register("assets", read_only)
+    def studio_domain_dependency_graph() -> dict[str, Any]:
+        """Return the complete explicit project object graph and relations."""
+        return domain_store.dependency_graph()
+
+    @register("templates", read_only)
+    def studio_template_list(
+        category: str = "",
+        query: str = "",
+        support_level: str = "",
+    ) -> dict[str, Any]:
+        """Search the bilingual built-in library of 21 researched mod templates."""
+        import json
+        catalog_path = Path(__file__).resolve().parents[1] / "catalog" / "mod-templates-v1.json"
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        needle = query.casefold().strip()
+        rows = []
+        for template in catalog["templates"]:
+            if category and template["category"] != category:
+                continue
+            if support_level and template["supportLevel"] != support_level:
+                continue
+            searchable = json.dumps(template, ensure_ascii=False).casefold()
+            if needle and needle not in searchable:
+                continue
+            rows.append({
+                "id": template["id"], "version": template["version"],
+                "name": template["name"], "category": template["category"],
+                "description": template["description"], "difficulty": template["difficulty"],
+                "supportLevel": template["supportLevel"],
+                "resourceCount": len(template["resources"]),
+                "limitations": template["limitations"],
+            })
+        return {"status": "ok", "libraryId": catalog["libraryId"], "count": len(rows), "templates": rows}
+
+    @register("templates", read_only)
+    def studio_template_get(template_id: str) -> dict[str, Any]:
+        """Read a complete template definition, including resource defaults and relations."""
+        import json
+        catalog_path = Path(__file__).resolve().parents[1] / "catalog" / "mod-templates-v1.json"
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        template = next((item for item in catalog["templates"] if item["id"] == template_id), None)
+        return {"status": "ok", "template": template} if template else {"status": "not_found", "templateId": template_id}
+
+    @register("templates", build_action)
+    def studio_template_instantiate(
+        template_id: str,
+        prefix: str = "",
+        confirm: StrictBool = False,
+    ) -> dict[str, Any]:
+        """Instantiate all resources and internal relations from a template as one project transaction."""
+        return domain_store.instantiate_template(template_id, prefix, confirm)
 
     return server
 
