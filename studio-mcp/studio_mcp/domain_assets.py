@@ -397,6 +397,94 @@ class DomainAssetStore:
                 "runtimeGeneration": "not_claimed",
             }
 
+
+    def compatibility_report(self, target_minecraft_version: str = "", target_loader: str = "") -> dict[str, Any]:
+        """Compare the requested target with the active V0.1 target and report per-domain backend coverage."""
+        project_path = self._project_path()
+        project = self.workspace._read_project(project_path)
+        target = project["target"]
+        requested_version = target_minecraft_version or target["minecraftVersion"]
+        requested_loader = (target_loader or target["loader"]).casefold()
+        target_match = requested_version == target["minecraftVersion"] and requested_loader == target["loader"].casefold()
+        data = self._load()
+        counts = {kind: len(rows) for kind, rows in data["assets"].items() if rows}
+        return {
+            "status": "compatible_target" if target_match else "target_mismatch",
+            "sourceProject": self.workspace.relative_path(project_path),
+            "declaredTarget": {"minecraftVersion": target["minecraftVersion"], "loader": target["loader"], "javaVersion": target["javaVersion"]},
+            "requestedTarget": {"minecraftVersion": requested_version, "loader": requested_loader},
+            "targetMatch": target_match,
+            "domainAssetCounts": counts,
+            "runtimeCoverage": {
+                "creature": "v0.1_compiler_backend",
+                "all_project_assets_sidecar": "data_model_only_unless_domain_backend_is_registered",
+            },
+            "diagnostics": [] if target_match else [{
+                "severity": "error",
+                "code": "TARGET_VERSION_MISMATCH",
+                "message": "The active project schema/compiler target does not match the requested Minecraft/Loader target.",
+            }],
+            "notClaimed": ["third-party mod compatibility", "Fabric runtime behavior", "Minecraft in-game compatibility"],
+        }
+
+    def migration_preview(self, old_object_id: str, new_object_id: str) -> dict[str, Any]:
+        data = self._load()
+        ids = {obj["id"] for rows in data["assets"].values() for obj in rows}
+        if old_object_id not in ids:
+            return {"status": "not_found", "objectId": old_object_id}
+        if new_object_id not in ids:
+            return {"status": "target_not_found", "objectId": new_object_id}
+        if old_object_id == new_object_id:
+            return {"status": "unchanged", "objectId": old_object_id}
+        affected = [copy.deepcopy(r) for r in data["relations"] if old_object_id in (r["from"], r["to"])]
+        replacements = []
+        for relation in affected:
+            updated = dict(relation)
+            if updated["from"] == old_object_id:
+                updated["from"] = new_object_id
+            if updated["to"] == old_object_id:
+                updated["to"] = new_object_id
+            replacements.append({"before": relation, "after": updated})
+        return {
+            "status": "ready",
+            "projectRevision": data["revision"],
+            "oldObjectId": old_object_id,
+            "newObjectId": new_object_id,
+            "affectedRelationCount": len(affected),
+            "replacements": replacements,
+            "note": "This migrates explicit project relations only; it does not rewrite arbitrary strings inside properties or generated source files.",
+        }
+
+    def migration_apply(self, old_object_id: str, new_object_id: str, confirm: bool = False) -> dict[str, Any]:
+        if confirm is not True:
+            return {"status": "approval_required", "oldObjectId": old_object_id, "newObjectId": new_object_id}
+        with self._lock:
+            preview = self.migration_preview(old_object_id, new_object_id)
+            if preview["status"] != "ready":
+                return preview
+            data = self._load()
+            for relation in data["relations"]:
+                if relation["from"] == old_object_id:
+                    relation["from"] = new_object_id
+                if relation["to"] == old_object_id:
+                    relation["to"] = new_object_id
+            unique = []
+            seen = set()
+            for relation in data["relations"]:
+                key = (relation["type"], relation["from"], relation["to"])
+                if key not in seen:
+                    seen.add(key)
+                    unique.append(relation)
+            data["relations"] = unique
+            self._save(data)
+            return {
+                "status": "migrated",
+                "oldObjectId": old_object_id,
+                "newObjectId": new_object_id,
+                "migratedRelationCount": preview["affectedRelationCount"],
+                "projectRevision": data["revision"],
+            }
+
     def summary(self) -> dict[str, Any]:
         data = self._load()
         counts = {kind: len(rows) for kind, rows in data["assets"].items() if rows}
