@@ -221,7 +221,7 @@ class MultiProjectTests(ExtendedFeatureFixture):
             "Test pack", format_mode="auto", confirm=True,
         )
         self.assertEqual("exported", exported["status"])
-        archive = self.root / exported["archive"]
+        archive = self.root / exported["outputPath"]
         self.assertTrue(archive.is_file())
         with zipfile.ZipFile(archive) as zf:
             names = set(zf.namelist())
