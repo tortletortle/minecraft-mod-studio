@@ -179,6 +179,15 @@ class FabricDomainGenerationTests(ExtendedFeatureFixture):
         build_manifest = json.loads(compilation.files["studio-build-manifest.json"])
         self.assertIn("src/main/java/com/example/testmod/ModDomainContent.java", build_manifest["files"])
 
+        generated = self.workspace.generate_project("build/domain-generated")
+        self.assertEqual("GENERATED", generated["status"])
+        output = self.root / "build" / "domain-generated"
+        self.assertTrue((output / "src/main/java/com/example/testmod/ModDomainContent.java").is_file())
+        self.assertTrue((output / "src/main/resources/data/testmod/recipe/copper_token_recipe.json").is_file())
+        self.assertTrue((output / "src/main/resources/data/testmod/loot_table/blocks/marble_block.json").is_file())
+        self.assertTrue((output / "src/main/resources/data/testmod/advancement/obtain_copper_token.json").is_file())
+        self.assertTrue((output / "studio-build-manifest.json").is_file())
+
     def test_invalid_item_properties_block_generation(self) -> None:
         self.assets.create_asset("items", "broken_token", "Broken Token", {"maxStackSize": 200})
         with self.assertRaises(ValueError):
