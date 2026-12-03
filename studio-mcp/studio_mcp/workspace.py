@@ -512,6 +512,8 @@ class ProjectWorkspace:
             "formatVersion": model["formatVersion"],
             "textureSize": model["textureSize"],
             "textureSha256": _model_signature(model)["textureSha256"],
+            "boneCount": len(model["bones"]),
+            "cubes": sum(len(bone["cubes"]) for bone in model["bones"]),
             "bones": [
                 {
                     "uuid": bone["uuid"],
