@@ -121,7 +121,7 @@ def _build_registration_source(mod_id: str, items: list[tuple[dict[str, Any], di
     used: set[str] = set()
     declarations: list[str] = []
     item_tabs: dict[str, list[str]] = {}
-    block_tabs: dict[str, list[str]] = []
+    block_tabs: dict[str, list[str]] = {}
 
     for asset, props in items:
         field = _java_constant(asset["id"], "ITEM", used)
