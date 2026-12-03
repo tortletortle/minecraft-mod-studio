@@ -15,6 +15,7 @@ from .models import (
     ObjectSource,
     ObjectSourceType,
     ProjectObject,
+    ProjectIR,
     ProjectType,
     validate_object_id,
 )
@@ -124,6 +125,7 @@ __all__ = [
     "ProjectContext",
     "ProjectContextModule",
     "ProjectObject",
+    "ProjectIR",
     "ProjectType",
     "TaskRouteResult",
     "TaskRouteStatus",
