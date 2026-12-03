@@ -310,7 +310,12 @@ class ProjectWorkspace:
     def list_projects(self, limit: int = 100) -> dict[str, Any]:
         limit = max(1, min(int(limit), 200))
         candidates = []
-        for path in self.root.rglob("creature.json"):
+        for discovered in self.root.rglob("creature.json"):
+            try:
+                path = self.resolve_path(str(discovered), must_exist=True)
+            except ValueError:
+                # Ignore symlinks that resolve outside the configured workspace.
+                continue
             if any(part in _EXCLUDED_DIRS or part.startswith(".") for part in path.relative_to(self.root).parts):
                 continue
             candidates.append(path)
@@ -692,7 +697,9 @@ class ProjectWorkspace:
         folder = self.root / ".studio-mcp" / "snapshots" / _slug(project["project"]["modId"]) / stamp
         folder.mkdir(parents=True, exist_ok=False)
         project_copy = folder / path.name
-        model_copy = folder / model_path.name
+        model_relative = PurePosixPath(project["creature"]["model"]["file"])
+        model_copy = folder / Path(*model_relative.parts)
+        model_copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, project_copy)
         shutil.copyfile(model_path, model_copy)
         manifest = {
