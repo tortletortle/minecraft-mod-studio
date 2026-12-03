@@ -1,0 +1,607 @@
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .domain_assets import DOMAIN_KINDS, RELATION_TYPES, IDENTIFIER, _slug, _utc, _canonical
+
+
+PROJECT_TYPES: dict[str, dict[str, Any]] = {
+    "resource_pack": {
+        "displayName": "Resource Pack",
+        "description": "Textures, models, sounds, language, fonts, shaders and client-side assets.",
+        "preferredDomains": ["textures", "models", "sounds", "particles", "tags", "functions", "resource_packs"],
+        "exportTargets": ["minecraft_resource_pack"],
+    },
+    "adventure": {
+        "displayName": "Adventure Project",
+        "description": "Quests, NPCs, dialogue, locations, objectives, triggers, rewards and progression.",
+        "preferredDomains": ["quests", "objectives", "npcs", "dialogues", "locations", "journal_entries", "triggers", "conditions", "rewards", "narrative_variables", "structures", "guis", "sounds", "particles", "functions", "datapacks"],
+        "exportTargets": ["minecraft_datapack", "minecraft_resource_pack"],
+    },
+    "modpack": {
+        "displayName": "Modpack Project",
+        "description": "Loader and game-version profile, mod entries, dependencies, overrides, configs and bundled packs.",
+        "preferredDomains": ["modpack_entries", "configs", "resource_packs", "datapacks", "functions"],
+        "exportTargets": ["modrinth_modpack", "curseforge_modpack"],
+    },
+}
+
+PROJECT_ID = re.compile(r"^[a-z][a-z0-9_.-]{1,63}$")
+MAX_PROJECT_BYTES = 32 * 1024 * 1024
+MAX_ASSETS = 10000
+MAX_RELATIONS = 50000
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _validate_json_value(value: Any, path: str = "$", depth: int = 0) -> None:
+    if depth > 24:
+        raise ValueError("asset properties exceed maximum nesting depth 24 at " + path)
+    if value is None or isinstance(value, (str, bool, int)):
+        if isinstance(value, str) and len(value) > 16384:
+            raise ValueError("asset string exceeds 16384 characters at " + path)
+        return
+    if isinstance(value, float):
+        import math
+        if not math.isfinite(value):
+            raise ValueError("asset numbers must be finite at " + path)
+        return
+    if isinstance(value, list):
+        if len(value) > 10000:
+            raise ValueError("asset array exceeds 10000 entries at " + path)
+        for index, item in enumerate(value):
+            _validate_json_value(item, "{}[{}]".format(path, index), depth + 1)
+        return
+    if isinstance(value, dict):
+        if len(value) > 512:
+            raise ValueError("asset object exceeds 512 keys at " + path)
+        for key, item in value.items():
+            if not isinstance(key, str) or not key or len(key) > 128:
+                raise ValueError("asset object keys must be non-empty strings up to 128 characters at " + path)
+            _validate_json_value(item, path + "." + key, depth + 1)
+        return
+    raise ValueError("asset properties must contain JSON-compatible values at " + path)
+
+
+class MultiProjectManager:
+    """Lifecycle and domain-asset manager for Resource Pack, Adventure and Modpack projects.
+
+    V0.1 creature mods continue to use ProjectWorkspace. These project types use a
+    separate, explicit manifest so they do not masquerade as V0.1 creature projects.
+    """
+
+    def __init__(self, workspace: Any):
+        self.workspace = workspace
+        self.root = workspace.root
+        self._active_path: Path | None = None
+        self._lock = threading.RLock()
+
+    def type_catalog(self) -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "legacyProjectType": {
+                "id": "mod",
+                "displayName": "Fabric Mod",
+                "creationTool": "studio_project_create",
+                "note": "The maintained V0.1 creature project lifecycle remains the active mod-generation backend.",
+            },
+            "projectTypes": copy.deepcopy(PROJECT_TYPES),
+            "schemaVersion": "1.0.0",
+            "storage": "projects/<projectId>/studio.project.json",
+        }
+
+    def _project_dir(self) -> Path:
+        path = self.root / "projects"
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def _manifest_path(self, project_id: str) -> Path:
+        if not isinstance(project_id, str) or not PROJECT_ID.fullmatch(project_id):
+            raise ValueError("project_id must match " + PROJECT_ID.pattern)
+        return self._project_dir() / project_id / "studio.project.json"
+
+    def _atomic_write(self, path: Path, raw: bytes) -> None:
+        if len(raw) > MAX_PROJECT_BYTES:
+            raise ValueError("project manifest exceeds the 32 MiB limit")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix=".mms-project-", suffix=".tmp", dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+
+    def _validate_manifest(self, data: dict[str, Any], path: Path | None = None) -> list[dict[str, Any]]:
+        issues: list[dict[str, Any]] = []
+        if not isinstance(data, dict) or data.get("schemaVersion") != "1.0.0":
+            return [{"severity": "error", "code": "PROJECT_SCHEMA_UNSUPPORTED", "message": "schemaVersion must be 1.0.0"}]
+        if data.get("projectType") not in PROJECT_TYPES:
+            issues.append({"severity": "error", "code": "PROJECT_TYPE_UNSUPPORTED", "message": "projectType must be resource_pack, adventure or modpack"})
+        if not isinstance(data.get("projectId"), str) or not PROJECT_ID.fullmatch(data.get("projectId", "")):
+            issues.append({"severity": "error", "code": "PROJECT_ID_INVALID", "message": "projectId is invalid"})
+        if not isinstance(data.get("name"), str) or not data["name"].strip():
+            issues.append({"severity": "error", "code": "PROJECT_NAME_INVALID", "message": "project name is required"})
+        target = data.get("target")
+        if not isinstance(target, dict) or not isinstance(target.get("minecraftVersion"), str) or not target.get("minecraftVersion"):
+            issues.append({"severity": "error", "code": "PROJECT_TARGET_INVALID", "message": "target.minecraftVersion is required"})
+        if isinstance(target, dict) and target.get("loader", "vanilla") not in {"vanilla", "fabric", "forge", "neoforge", "quilt"}:
+            issues.append({"severity": "error", "code": "PROJECT_LOADER_INVALID", "message": "target.loader is unsupported"})
+        assets = data.get("assets")
+        relations = data.get("relations")
+        if not isinstance(assets, dict) or not isinstance(relations, list):
+            issues.append({"severity": "error", "code": "PROJECT_ASSETS_INVALID", "message": "assets object and relations array are required"})
+            return issues
+        ids: set[str] = set()
+        count = 0
+        for kind, rows in assets.items():
+            if kind not in DOMAIN_KINDS:
+                issues.append({"severity": "error", "code": "DOMAIN_KIND_UNKNOWN", "kind": kind})
+                continue
+            if not isinstance(rows, list):
+                issues.append({"severity": "error", "code": "DOMAIN_COLLECTION_INVALID", "kind": kind})
+                continue
+            for index, obj in enumerate(rows):
+                count += 1
+                if not isinstance(obj, dict):
+                    issues.append({"severity": "error", "code": "ASSET_INVALID", "kind": kind, "index": index})
+                    continue
+                object_id = obj.get("id")
+                if not isinstance(object_id, str) or not IDENTIFIER.fullmatch(object_id):
+                    issues.append({"severity": "error", "code": "ASSET_ID_INVALID", "kind": kind, "index": index})
+                elif object_id in ids:
+                    issues.append({"severity": "error", "code": "ASSET_ID_DUPLICATE", "objectId": object_id})
+                else:
+                    ids.add(object_id)
+                if obj.get("kind") != kind or not isinstance(obj.get("name"), str) or not isinstance(obj.get("properties"), dict):
+                    issues.append({"severity": "error", "code": "ASSET_SHAPE_INVALID", "kind": kind, "index": index})
+                try:
+                    _validate_json_value(obj.get("properties", {}), "$.assets.{}[{}]".format(kind, index))
+                except ValueError as exc:
+                    issues.append({"severity": "error", "code": "ASSET_PROPERTIES_INVALID", "kind": kind, "index": index, "message": str(exc)})
+        if count > MAX_ASSETS:
+            issues.append({"severity": "error", "code": "ASSET_LIMIT_EXCEEDED", "count": count, "limit": MAX_ASSETS})
+        if len(relations) > MAX_RELATIONS:
+            issues.append({"severity": "error", "code": "RELATION_LIMIT_EXCEEDED", "count": len(relations), "limit": MAX_RELATIONS})
+        for index, relation in enumerate(relations):
+            if not isinstance(relation, dict):
+                issues.append({"severity": "error", "code": "RELATION_INVALID", "index": index})
+                continue
+            if relation.get("type") not in RELATION_TYPES:
+                issues.append({"severity": "error", "code": "RELATION_TYPE_UNKNOWN", "index": index, "type": relation.get("type")})
+            if relation.get("from") not in ids or relation.get("to") not in ids:
+                issues.append({"severity": "error", "code": "RELATION_ENDPOINT_MISSING", "index": index, "from": relation.get("from"), "to": relation.get("to")})
+        return issues
+
+    def _load_path(self, path: Path) -> dict[str, Any]:
+        resolved = path.resolve()
+        if not resolved.is_relative_to(self.root):
+            raise ValueError("project manifest must remain inside the configured workspace")
+        if not resolved.is_file():
+            raise FileNotFoundError("project manifest does not exist")
+        raw = resolved.read_bytes()
+        if len(raw) > MAX_PROJECT_BYTES:
+            raise ValueError("project manifest exceeds the 32 MiB limit")
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("project manifest is not valid UTF-8 JSON") from exc
+        issues = self._validate_manifest(data, resolved)
+        errors = [issue for issue in issues if issue["severity"] == "error"]
+        if errors:
+            raise ValueError("project manifest validation failed: " + json.dumps(errors[:8], ensure_ascii=False))
+        return data
+
+    def _load_active(self) -> tuple[Path, dict[str, Any]]:
+        if self._active_path is None:
+            raise ValueError("no Resource Pack, Adventure or Modpack project is open")
+        path = self._active_path
+        return path, self._load_path(path)
+
+    def _save(self, path: Path, data: dict[str, Any]) -> None:
+        data["revision"] = int(data.get("revision", 0)) + 1
+        data["updatedAt"] = _utc()
+        issues = self._validate_manifest(data, path)
+        errors = [issue for issue in issues if issue["severity"] == "error"]
+        if errors:
+            raise ValueError("project update failed validation: " + json.dumps(errors[:8], ensure_ascii=False))
+        self._atomic_write(path, _canonical(data))
+
+    def create(
+        self,
+        project_type: str,
+        project_id: str,
+        name: str,
+        minecraft_version: str,
+        loader: str = "vanilla",
+        description: str = "",
+        project_dir: str = "",
+        confirm: bool = False,
+    ) -> dict[str, Any]:
+        if confirm is not True:
+            return {"status": "approval_required", "projectType": project_type, "projectId": project_id, "name": name}
+        if project_type not in PROJECT_TYPES:
+            raise ValueError("project_type must be one of: " + ", ".join(PROJECT_TYPES))
+        if not PROJECT_ID.fullmatch(project_id):
+            raise ValueError("project_id must match " + PROJECT_ID.pattern)
+        if not isinstance(name, str) or not name.strip() or len(name) > 160:
+            raise ValueError("name must contain 1-160 characters")
+        if not isinstance(minecraft_version, str) or not re.fullmatch(r"[0-9A-Za-z.+_-]{1,48}", minecraft_version):
+            raise ValueError("minecraft_version is invalid")
+        if loader not in {"vanilla", "fabric", "forge", "neoforge", "quilt"}:
+            raise ValueError("loader is unsupported")
+        if project_type == "resource_pack" and loader != "vanilla":
+            raise ValueError("resource_pack projects use loader=vanilla")
+        if project_type == "adventure" and loader != "vanilla":
+            raise ValueError("adventure projects currently target vanilla datapack/resource-pack formats")
+        relative = project_dir.strip() or "projects/" + project_id
+        directory = self.workspace.resolve_path(relative)
+        if directory.exists():
+            raise FileExistsError("project directory already exists; choose another project_id or project_dir")
+        manifest_path = directory / "studio.project.json"
+        now = _utc()
+        data = {
+            "schemaVersion": "1.0.0",
+            "projectId": project_id,
+            "projectType": project_type,
+            "name": name.strip(),
+            "description": description.strip()[:2000],
+            "target": {"minecraftVersion": minecraft_version, "loader": loader},
+            "revision": 1,
+            "createdAt": now,
+            "updatedAt": now,
+            "assets": {kind: [] for kind in DOMAIN_KINDS},
+            "relations": [],
+            "metadata": {
+                "preferredDomains": copy.deepcopy(PROJECT_TYPES[project_type]["preferredDomains"]),
+                "exportTargets": copy.deepcopy(PROJECT_TYPES[project_type]["exportTargets"]),
+                "generationStatus": "not_implemented_until_backend_registered",
+            },
+        }
+        self._validate_manifest(data, manifest_path)
+        directory.mkdir(parents=True, exist_ok=False)
+        try:
+            self._atomic_write(manifest_path, _canonical(data))
+            for child in ("assets", "exports", "snapshots"):
+                (directory / child).mkdir(exist_ok=True)
+        except Exception:
+            shutil.rmtree(directory, ignore_errors=True)
+            raise
+        self._active_path = manifest_path
+        return self.info()
+
+    def list_projects(self, limit: int = 100) -> dict[str, Any]:
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("limit must be an integer from 1 to 1000")
+        base = self._project_dir()
+        projects = []
+        for path in base.rglob("studio.project.json"):
+            if path.is_symlink():
+                continue
+            try:
+                resolved = path.resolve()
+                if not resolved.is_relative_to(self.root):
+                    continue
+                data = self._load_path(resolved)
+                projects.append({
+                    "projectId": data["projectId"],
+                    "projectType": data["projectType"],
+                    "name": data["name"],
+                    "target": data["target"],
+                    "revision": data["revision"],
+                    "path": self.workspace.relative_path(resolved),
+                    "updatedAt": data["updatedAt"],
+                })
+            except (OSError, ValueError):
+                continue
+        projects.sort(key=lambda item: item["updatedAt"], reverse=True)
+        return {"status": "ok", "count": len(projects[:limit]), "total": len(projects), "projects": projects[:limit]}
+
+    def open(self, project_id_or_path: str) -> dict[str, Any]:
+        if not isinstance(project_id_or_path, str) or not project_id_or_path.strip():
+            raise ValueError("project_id_or_path is required")
+        value = project_id_or_path.strip()
+        if value.endswith(".json") or "/" in value or "\\" in value:
+            path = self.workspace.resolve_path(value, must_exist=True)
+        else:
+            path = self._manifest_path(value)
+        if path.name != "studio.project.json":
+            raise ValueError("path must identify a studio.project.json manifest")
+        self._load_path(path)
+        self._active_path = path
+        return self.info()
+
+    def close(self) -> dict[str, Any]:
+        previous = self.workspace.relative_path(self._active_path) if self._active_path else None
+        self._active_path = None
+        return {"status": "closed", "previousProject": previous}
+
+    def info(self) -> dict[str, Any]:
+        path, data = self._load_active()
+        raw = path.read_bytes()
+        counts = {kind: len(rows) for kind, rows in data["assets"].items() if rows}
+        return {
+            "status": "open",
+            "projectPath": self.workspace.relative_path(path),
+            "projectSha256": _sha256(raw),
+            "projectId": data["projectId"],
+            "projectType": data["projectType"],
+            "name": data["name"],
+            "description": data["description"],
+            "target": data["target"],
+            "revision": data["revision"],
+            "assetCounts": counts,
+            "relationCount": len(data["relations"]),
+            "metadata": data["metadata"],
+        }
+
+    def validate(self) -> dict[str, Any]:
+        path, data = self._load_active()
+        issues = self._validate_manifest(data, path)
+        return {
+            "status": "valid" if not any(i["severity"] == "error" for i in issues) else "invalid",
+            "projectId": data["projectId"],
+            "projectType": data["projectType"],
+            "revision": data["revision"],
+            "assetCount": sum(len(rows) for rows in data["assets"].values()),
+            "relationCount": len(data["relations"]),
+            "issues": issues,
+            "generation": "not_implemented_until_domain_backend_registered",
+        }
+
+    def snapshot(self, confirm: bool = False) -> dict[str, Any]:
+        if confirm is not True:
+            return {"status": "approval_required"}
+        path, data = self._load_active()
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        folder = path.parent / "snapshots" / stamp
+        folder.mkdir(parents=True, exist_ok=False)
+        copy_path = folder / "studio.project.json"
+        shutil.copyfile(path, copy_path)
+        manifest = {
+            "createdAt": _utc(),
+            "projectId": data["projectId"],
+            "source": self.workspace.relative_path(path),
+            "snapshot": self.workspace.relative_path(copy_path),
+            "sha256": _sha256(copy_path.read_bytes()),
+            "revision": data["revision"],
+        }
+        self._atomic_write(folder / "snapshot.json", _canonical(manifest))
+        return {"status": "snapshotted", **manifest}
+
+    def export_plan(self) -> dict[str, Any]:
+        path, data = self._load_active()
+        validation = self.validate()
+        if validation["status"] != "valid":
+            return {"status": "blocked", "validation": validation}
+        project_type = data["projectType"]
+        return {
+            "status": "ready_for_export_adapter",
+            "projectId": data["projectId"],
+            "projectType": project_type,
+            "target": data["target"],
+            "assetCounts": {kind: len(rows) for kind, rows in data["assets"].items() if rows},
+            "targets": copy.deepcopy(PROJECT_TYPES[project_type]["exportTargets"]),
+            "outputRoot": self.workspace.relative_path(path.parent / "exports"),
+            "exportAdapters": {target: "not_implemented" for target in PROJECT_TYPES[project_type]["exportTargets"]},
+            "note": "This is a validated export plan, not a generated Minecraft pack or launcher archive.",
+        }
+
+    def list_assets(self, kind: str = "", query: str = "", limit: int = 200) -> dict[str, Any]:
+        _, data = self._load_active()
+        if kind and kind not in DOMAIN_KINDS:
+            raise ValueError("unsupported domain kind: " + kind)
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("limit must be an integer from 1 to 1000")
+        needle = query.casefold().strip()
+        rows = []
+        for current_kind, assets in data["assets"].items():
+            if kind and current_kind != kind:
+                continue
+            for asset in assets:
+                searchable = (asset["id"] + " " + asset["name"] + " " + json.dumps(asset["properties"], ensure_ascii=False, sort_keys=True)).casefold()
+                if needle and needle not in searchable:
+                    continue
+                rows.append({"id": asset["id"], "kind": current_kind, "name": asset["name"], "revision": asset["revision"], "source": asset["source"]})
+        return {"status": "ok", "total": len(rows), "assets": rows[:limit]}
+
+    def get_asset(self, object_id: str) -> dict[str, Any]:
+        _, data = self._load_active()
+        for rows in data["assets"].values():
+            for asset in rows:
+                if asset["id"] == object_id:
+                    return {"status": "ok", "asset": copy.deepcopy(asset), "projectRevision": data["revision"]}
+        return {"status": "not_found", "objectId": object_id}
+
+    def create_asset(self, kind: str, object_id: str, name: str, properties: dict[str, Any], confirm: bool = False) -> dict[str, Any]:
+        if confirm is not True:
+            return {"status": "approval_required", "kind": kind, "objectId": object_id}
+        if kind not in DOMAIN_KINDS:
+            raise ValueError("unsupported domain kind: " + kind)
+        if not IDENTIFIER.fullmatch(object_id):
+            raise ValueError("object_id must match " + IDENTIFIER.pattern)
+        if not isinstance(name, str) or not name.strip() or len(name) > 160:
+            raise ValueError("name must contain 1-160 characters")
+        if not isinstance(properties, dict):
+            raise ValueError("properties must be an object")
+        _validate_json_value(properties)
+        with self._lock:
+            path, data = self._load_active()
+            if sum(len(rows) for rows in data["assets"].values()) >= MAX_ASSETS:
+                raise ValueError("project asset limit of 10000 reached")
+            if any(obj["id"] == object_id for rows in data["assets"].values() for obj in rows):
+                raise ValueError("object id already exists: " + object_id)
+            now = _utc()
+            asset = {"id": object_id, "kind": kind, "name": name.strip(), "properties": copy.deepcopy(properties), "revision": 1, "source": {"type": "user", "id": None}, "createdAt": now, "updatedAt": now}
+            data["assets"][kind].append(asset)
+            self._save(path, data)
+            return {"status": "created", "projectRevision": data["revision"], "asset": asset}
+
+    def update_asset(self, object_id: str, expected_revision: int, name: str = "", properties: dict[str, Any] | None = None, confirm: bool = False) -> dict[str, Any]:
+        if confirm is not True:
+            return {"status": "approval_required", "objectId": object_id}
+        if type(expected_revision) is not int or expected_revision < 1:
+            raise ValueError("expected_revision must be a positive integer")
+        if name and (not name.strip() or len(name) > 160):
+            raise ValueError("name must contain 1-160 characters")
+        if properties is not None:
+            if not isinstance(properties, dict):
+                raise ValueError("properties must be an object")
+            _validate_json_value(properties)
+        with self._lock:
+            path, data = self._load_active()
+            for rows in data["assets"].values():
+                for asset in rows:
+                    if asset["id"] != object_id:
+                        continue
+                    if asset["revision"] != expected_revision:
+                        return {"status": "conflict", "expectedRevision": expected_revision, "actualRevision": asset["revision"]}
+                    if name:
+                        asset["name"] = name.strip()
+                    if properties is not None:
+                        asset["properties"] = copy.deepcopy(properties)
+                    asset["revision"] += 1
+                    asset["updatedAt"] = _utc()
+                    self._save(path, data)
+                    return {"status": "updated", "projectRevision": data["revision"], "asset": copy.deepcopy(asset)}
+            return {"status": "not_found", "objectId": object_id}
+
+    def delete_asset(self, object_id: str, expected_revision: int, confirm: bool = False) -> dict[str, Any]:
+        if confirm is not True:
+            return {"status": "approval_required", "objectId": object_id}
+        with self._lock:
+            path, data = self._load_active()
+            references = [r for r in data["relations"] if r["from"] == object_id or r["to"] == object_id]
+            if references:
+                return {"status": "blocked", "reason": "object_is_referenced", "relations": references}
+            for rows in data["assets"].values():
+                for index, asset in enumerate(rows):
+                    if asset["id"] == object_id:
+                        if asset["revision"] != expected_revision:
+                            return {"status": "conflict", "expectedRevision": expected_revision, "actualRevision": asset["revision"]}
+                        del rows[index]
+                        self._save(path, data)
+                        return {"status": "deleted", "objectId": object_id, "projectRevision": data["revision"]}
+            return {"status": "not_found", "objectId": object_id}
+
+    def add_relation(self, relation_type: str, source_id: str, target_id: str, confirm: bool = False) -> dict[str, Any]:
+        if confirm is not True:
+            return {"status": "approval_required", "type": relation_type, "from": source_id, "to": target_id}
+        if relation_type not in RELATION_TYPES:
+            raise ValueError("unsupported relation type: " + relation_type)
+        if source_id == target_id:
+            raise ValueError("self-relations are not allowed")
+        with self._lock:
+            path, data = self._load_active()
+            ids = {obj["id"] for rows in data["assets"].values() for obj in rows}
+            if source_id not in ids or target_id not in ids:
+                return {"status": "blocked", "reason": "relation_endpoint_missing"}
+            relation = {"type": relation_type, "from": source_id, "to": target_id}
+            if relation in data["relations"]:
+                return {"status": "unchanged", "relation": relation}
+            if len(data["relations"]) >= MAX_RELATIONS:
+                raise ValueError("project relation limit of 50000 reached")
+            data["relations"].append(relation)
+            self._save(path, data)
+            return {"status": "created", "relation": relation, "projectRevision": data["revision"]}
+
+    def list_relations(self, object_id: str = "") -> dict[str, Any]:
+        _, data = self._load_active()
+        rows = [r for r in data["relations"] if not object_id or object_id in (r["from"], r["to"])]
+        return {"status": "ok", "total": len(rows), "relations": copy.deepcopy(rows)}
+
+    def dependency_graph(self) -> dict[str, Any]:
+        _, data = self._load_active()
+        nodes = [{"id": obj["id"], "kind": obj["kind"], "name": obj["name"]} for rows in data["assets"].values() for obj in rows]
+        edges = [{"from": r["from"], "to": r["to"], "type": r["type"]} for r in data["relations"] if r["type"] in {"depends_on", "references", "implements", "uses_model", "uses_texture", "uses_animation", "uses_sound", "uses_behavior", "uses_mechanic"}]
+        adjacency: dict[str, list[str]] = {node["id"]: [] for node in nodes}
+        for edge in edges:
+            adjacency[edge["from"]].append(edge["to"])
+        visited: set[str] = set()
+        active: set[str] = set()
+        cycles: list[list[str]] = []
+        stack: list[str] = []
+        def visit(node: str) -> None:
+            if node in active:
+                if node in stack:
+                    cycles.append(stack[stack.index(node):] + [node])
+                return
+            if node in visited:
+                return
+            visited.add(node)
+            active.add(node)
+            stack.append(node)
+            for target in adjacency.get(node, []):
+                visit(target)
+            stack.pop()
+            active.remove(node)
+        for node in adjacency:
+            visit(node)
+        return {"status": "ok", "nodes": nodes, "edges": edges, "cycleCount": len(cycles), "cycles": cycles[:100]}
+
+    def instantiate_template(self, template_id: str, prefix: str = "", confirm: bool = False) -> dict[str, Any]:
+        if confirm is not True:
+            return {"status": "approval_required", "templateId": template_id}
+        catalog_path = Path(__file__).resolve().parents[1] / "catalog" / "mod-templates-v1.json"
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        template = next((item for item in catalog["templates"] if item["id"] == template_id), None)
+        if template is None:
+            return {"status": "not_found", "templateId": template_id}
+        with self._lock:
+            path, data = self._load_active()
+            used = {obj["id"] for rows in data["assets"].values() for obj in rows}
+            key_to_id: dict[str, str] = {}
+            for resource in template["resources"]:
+                base = _slug(prefix or resource["id"])
+                candidate, suffix = base, 2
+                while candidate in used:
+                    candidate = "{}_{}".format(base, suffix)
+                    suffix += 1
+                used.add(candidate)
+                key_to_id[resource["key"]] = candidate
+            created = []
+            for resource in template["resources"]:
+                kind = resource["kind"]
+                if kind not in DOMAIN_KINDS:
+                    raise ValueError("template uses unsupported kind: " + kind)
+                now = _utc()
+                obj = {
+                    "id": key_to_id[resource["key"]],
+                    "kind": kind,
+                    "name": resource["name"].get("zh-CN") or resource["name"].get("en-US"),
+                    "properties": copy.deepcopy(resource["properties"]),
+                    "revision": 1,
+                    "source": {"type": "template", "id": template_id, "version": template["version"]},
+                    "createdAt": now,
+                    "updatedAt": now,
+                }
+                _validate_json_value(obj["properties"])
+                data["assets"][kind].append(obj)
+                created.append(obj)
+            for relation in template.get("relations", []):
+                if relation["type"] not in RELATION_TYPES:
+                    raise ValueError("template relation type is not supported: " + relation["type"])
+                data["relations"].append({"type": relation["type"], "from": key_to_id[relation["from"]], "to": key_to_id[relation["to"]]})
+            if sum(len(rows) for rows in data["assets"].values()) > MAX_ASSETS:
+                raise ValueError("project asset limit of 10000 would be exceeded")
+            if len(data["relations"]) > MAX_RELATIONS:
+                raise ValueError("project relation limit of 50000 would be exceeded")
+            self._save(path, data)
+            return {"status": "instantiated", "templateId": template_id, "supportLevel": template["supportLevel"], "limitations": template["limitations"], "createdAssets": created, "keyToId": key_to_id, "projectRevision": data["revision"], "runtimeGeneration": "not_claimed"}
