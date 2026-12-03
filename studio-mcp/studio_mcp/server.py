@@ -16,6 +16,7 @@ from .workspace import ProjectWorkspace
 from .domain_assets import DomainAssetStore, DOMAIN_KINDS
 from .ai_templates import TemplateRegistry
 from .runtime_tools import register_live_debugger_tools
+from .god_mode_tools import register_god_mode_tools
 
 
 SERVER_INSTRUCTIONS = (
@@ -296,7 +297,9 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
         return workspace.asset_manifest()
 
     runtime_tool_names = register_live_debugger_tools(server, connection_file)
+    god_mode_tool_names = register_god_mode_tools(server, connection_file)
     tool_catalog.extend(runtime_tool_names)
+    tool_catalog.extend(god_mode_tool_names)
 
     @register("telemetry", read_only)
     def studio_telemetry_summary() -> dict[str, Any]:
