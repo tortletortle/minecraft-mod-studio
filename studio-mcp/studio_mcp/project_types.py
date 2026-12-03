@@ -319,7 +319,10 @@ class MultiProjectManager:
         if project_id in existing_ids:
             raise ValueError("project_id already exists in the workspace: " + project_id)
         relative = project_dir.strip() or "projects/" + project_id
+        projects_root = self._project_dir().resolve()
         directory = self.workspace.resolve_path(relative)
+        if not directory.resolve().is_relative_to(projects_root):
+            raise ValueError("multi-domain projects must remain inside the workspace projects/ directory")
         if directory.exists():
             raise FileExistsError("project directory already exists; choose another project_id or project_dir")
         manifest_path = directory / "studio.project.json"
@@ -445,20 +448,22 @@ class MultiProjectManager:
         folder.mkdir(parents=True, exist_ok=False)
         copy_path = folder / "studio.project.json"
         shutil.copyfile(path, copy_path)
-        assets_source = path.parent / "assets"
         asset_file_count = 0
-        if assets_source.is_dir():
-            assets_target = folder / "assets"
-            assets_target.mkdir(parents=True, exist_ok=True)
-            project_root = path.parent.resolve()
-            for source_file in assets_source.rglob("*"):
+        project_root = path.parent.resolve()
+        for root_name in ("assets", "data", "overrides", "client-overrides", "server-overrides"):
+            source_root = path.parent / root_name
+            if not source_root.is_dir():
+                continue
+            target_root = folder / root_name
+            target_root.mkdir(parents=True, exist_ok=True)
+            for source_file in source_root.rglob("*"):
                 if source_file.is_symlink():
-                    raise ValueError("project asset snapshots do not follow symbolic links")
+                    raise ValueError("project file snapshots do not follow symbolic links")
                 resolved_source = source_file.resolve()
                 if not resolved_source.is_relative_to(project_root):
-                    raise ValueError("project asset path escapes its project directory")
-                relative_asset = source_file.relative_to(assets_source)
-                target_file = assets_target / relative_asset
+                    raise ValueError("project file path escapes its project directory")
+                relative_file = source_file.relative_to(source_root)
+                target_file = target_root / relative_file
                 if source_file.is_dir():
                     target_file.mkdir(parents=True, exist_ok=True)
                 elif source_file.is_file():
