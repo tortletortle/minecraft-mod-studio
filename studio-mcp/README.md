@@ -16,9 +16,11 @@
 | 资源分析 | .bbmodel、ZIP/JAR 安全只读分析 |
 | Live Game Debugger | 11 个类型化工具 |
 | AI God Mode | 5 个只读命令检索、语法检查和风险预览工具 |
+| Structure Studio | 体素结构、房间图、校验和导出计划 |
+| Plugin SDK | 数据型插件安装、权限、启停和依赖管理（不执行插件代码） |
 | 遥测 | 工具调用、耗时、错误、重复调用分析；不保存原始参数值 |
 
-完整功能域和状态见 docs/MCP_FULL_FEATURE_SURFACE_ZH.md。
+当前注册 83 个工具接口。完整功能域和状态见 docs/MCP_FULL_FEATURE_SURFACE_ZH.md。
 
 ## 安装依赖
 
@@ -69,6 +71,12 @@ Claude Desktop：
 - 模板实例化来源。
 
 快照会同时复制 V0.1 项目 JSON、Blockbench 模型和 project.assets.json。扩展对象与现有 creature.json 并存；它们尚未全部接入当前 Fabric compiler。
+
+## Structure Studio 与 Plugin SDK
+
+Structure Studio 提供有界体素编辑、房间节点/连接、结构校验和中性结构导出计划；当前还没有 Minecraft NBT / Data Pack 实际导出后端。
+
+Plugin SDK 采用数据型 manifest：插件默认禁用，权限必须显式从 allowlist 中授予；禁用会撤销授权；卸载前检查依赖。当前不加载或执行插件代码。
 
 ## Live Game Debugger
 
