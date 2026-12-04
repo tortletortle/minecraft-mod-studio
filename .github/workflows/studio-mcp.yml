@@ -2,7 +2,7 @@ name: Studio MCP
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/studio-mcp-v0.2]
     paths:
       - "studio-mcp/**"
       - ".cursor/mcp.example.json"

@@ -161,10 +161,11 @@ class ProjectIRStore:
         })
         manifest["revision"] = max(0, int(manifest.get("revision", 0))) + 1
         manifest["updatedAt"] = _utc()
-        cls.write_manifest(manifest_path, manifest, workspace_root)
 
         # Keep one migration snapshot for recovery, but remove the stale sidecar from the active project root.
         snapshot_dir = manifest_path.parent / "snapshots"
+        if snapshot_dir.is_symlink() or not snapshot_dir.resolve().is_relative_to(workspace_root.resolve()):
+            raise ValueError("migration snapshots must remain inside the project")
         snapshot_dir.mkdir(parents=True, exist_ok=True)
         snapshot_path = snapshot_dir / "project.assets.v1.migrated.json"
         if snapshot_path.exists():
@@ -172,6 +173,7 @@ class ProjectIRStore:
             while (snapshot_dir / "project.assets.v1.migrated_{}.json".format(suffix)).exists():
                 suffix += 1
             snapshot_path = snapshot_dir / "project.assets.v1.migrated_{}.json".format(suffix)
+        cls.write_manifest(manifest_path, manifest, workspace_root)
         os.replace(legacy_path, snapshot_path)
         return manifest
 

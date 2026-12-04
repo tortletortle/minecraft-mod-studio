@@ -12,6 +12,7 @@ from .project_ir import DOMAIN_KINDS
 
 _RESOURCE_PATH = re.compile(r"^[a-z0-9_.-]+(?:/[a-z0-9_.-]+)*$")
 _NAMESPACED_ID = re.compile(r"^[a-z0-9_.-]+:[a-z0-9_./-]+$")
+_INGREDIENT_ID = re.compile(r"^(?:[a-z0-9_.-]+:)?[a-z0-9_.-]+(?:/[a-z0-9_.-]+)*$")
 _CREATIVE_TABS = {
     "building_blocks": "BUILDING_BLOCKS",
     "tools_and_utilities": "TOOLS_AND_UTILITIES",
@@ -121,6 +122,24 @@ def _native_definition(asset: dict[str, Any], kind: str) -> tuple[str, dict[str,
         raise GenerationError("{} {} must provide a native JSON object in properties.json or properties.definition".format(kind, asset["id"]))
     path = _resource_path(properties.get("path", asset["id"]), "{} {} path".format(kind, asset["id"]))
     return path, definition
+
+
+def _validate_shapeless_ingredients(definition: dict[str, Any], recipe_id: str) -> None:
+    ingredients = definition.get("ingredients")
+    if not isinstance(ingredients, list) or not 1 <= len(ingredients) <= 9:
+        raise GenerationError(f"recipe {recipe_id} requires 1-9 shapeless ingredients")
+    for ingredient in ingredients:
+        choices = ingredient if isinstance(ingredient, list) else [ingredient]
+        if not choices or any(
+            not isinstance(choice, str)
+            or not _INGREDIENT_ID.fullmatch(choice.removeprefix("#"))
+            or (isinstance(ingredient, list) and choice.startswith("#"))
+            for choice in choices
+        ):
+            raise GenerationError(
+                f"recipe {recipe_id}: use an item ID, #tag or list of item IDs "
+                "for each 26.2 ingredient; legacy item/tag objects are unsupported"
+            )
 
 
 def _build_registration_source(mod_id: str, items: list[tuple[dict[str, Any], dict[str, Any]]], blocks: list[tuple[dict[str, Any], dict[str, Any]]]) -> str:
@@ -281,6 +300,8 @@ def generate_domain_assets(project: dict[str, Any], project_ir: dict[str, Any]) 
         path, definition = _native_definition(asset, "recipe")
         if not isinstance(definition.get("type"), str) or not _NAMESPACED_ID.fullmatch(definition["type"]):
             raise GenerationError("recipe {} must declare a namespaced type".format(asset["id"]))
+        if definition["type"] == "minecraft:crafting_shapeless":
+            _validate_shapeless_ingredients(definition, asset["id"])
         _add_file(files, "src/main/resources/data/{}/recipe/{}.json".format(mod_id, path), _json_text(definition), asset["id"])
         generated["recipes"] += 1
 

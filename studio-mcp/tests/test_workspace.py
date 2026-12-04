@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -140,10 +141,26 @@ class ProjectWorkspaceTests(unittest.TestCase):
         domain_assets = DomainAssetStore(self.workspace)
         domain_assets.create_asset("items", "integration_token", "Integration Token", {"maxStackSize": 16})
         domain_assets.create_asset("blocks", "integration_block", "Integration Block", {"hardness": 2.0})
+        domain_assets.create_asset("recipes", "token_recipe", "Token Recipe", {"json": {
+            "type": "minecraft:crafting_shapeless", "ingredients": ["minecraft:copper_ingot"],
+            "result": {"id": "testmod:integration_token"},
+        }})
+        domain_assets.create_asset("loot_tables", "block_drops", "Block Drops", {"path": "blocks/integration_block",
+            "json": {"type": "minecraft:block", "pools": []}})
+        domain_assets.create_asset("advancements", "token_goal", "Token Goal", {"json": {
+            "criteria": {"tick": {"trigger": "minecraft:tick"}}
+        }})
         self.workspace.generate_project("build/verified")
         result = self.workspace.gradle_build("build/verified")
         self.assertEqual("built", result["status"], result)
-        self.assertTrue(result["jars"])
+        jars = [self.root / path for path in result["jars"] if not path.endswith("-sources.jar")]
+        self.assertEqual(1, len(jars))
+        resources = self.root / "build/verified/src/main/resources"
+        with zipfile.ZipFile(jars[0]) as jar:
+            for path in ("assets/testmod/items/integration_token.json", "assets/testmod/blockstates/integration_block.json",
+                         "data/testmod/recipe/token_recipe.json", "data/testmod/loot_table/blocks/integration_block.json",
+                         "data/testmod/advancement/token_goal.json"):
+                self.assertEqual((resources / path).read_bytes(), jar.read(path), path)
 
     def test_telemetry_does_not_store_argument_values(self) -> None:
         telemetry = Telemetry(self.root / "telemetry" / "calls.jsonl")

@@ -32,6 +32,7 @@ from studio_kernel.project_patch import (
 )
 
 from . import REPO_ROOT
+from .project_ir import ProjectIRStore
 from .domain_assets import DomainAssetStore
 from .domain_generator import generate_domain_assets
 
@@ -489,24 +490,22 @@ class ProjectWorkspace:
     def item_list(self) -> dict[str, Any]:
         _path, project, _model_path, _model_bytes, _model = self._load_active()
         creature = project["creature"]
-        return {
-            "count": 1,
-            "items": [{
-                "id": creature["id"] + "_spawn_egg",
-                "displayName": creature["displayName"] + " Spawn Egg",
-                "kind": "derived_spawn_egg",
-                "derivedFrom": creature["id"],
-                "independentlyEditable": False,
-            }],
-            "scope": "V0.1 generates one spawn egg from the creature; it has no standalone item collection",
-        }
+        items = [{
+            "id": creature["id"] + "_spawn_egg",
+            "displayName": creature["displayName"] + " Spawn Egg",
+            "kind": "derived_spawn_egg",
+            "derivedFrom": creature["id"],
+            "independentlyEditable": False,
+        }]
+        for asset in DomainAssetStore(self)._load()["assets"]["items"]:
+            items.append({**asset, "displayName": asset["name"], "independentlyEditable": True})
+        return {"count": len(items), "items": items, "scope": "active project"}
 
     def item_get(self, item_id: str) -> dict[str, Any]:
-        result = self.item_list()
-        item = result["items"][0]
-        if item_id != item["id"]:
-            raise KeyError("only the generated creature spawn egg exists in this project schema")
-        return {"item": item}
+        for item in self.item_list()["items"]:
+            if item["id"] == item_id:
+                return {"item": item}
+        raise KeyError("unknown item ID: " + item_id)
 
     def inspect_model(self) -> dict[str, Any]:
         _path, project, model_path, model_bytes, model = self._load_active()
@@ -714,21 +713,11 @@ class ProjectWorkspace:
             "model": self.relative_path(model_copy),
             "modelSha256": _sha256(model_bytes),
         }
-        # The unified Project IR is the canonical home for all 42 domain object collections.
-        # Retain the old sidecar only for snapshots made before the one-time migration.
-        project_ir = path.parent / "studio.project.json"
-        if project_ir.is_file():
-            ir_copy = folder / "studio.project.json"
-            shutil.copyfile(project_ir, ir_copy)
-            manifest["projectIR"] = self.relative_path(ir_copy)
-            manifest["projectIRSha256"] = _sha256(ir_copy.read_bytes())
-        else:
-            legacy_assets = path.parent / "project.assets.json"
-            if legacy_assets.is_file():
-                assets_copy = folder / "project.assets.json"
-                shutil.copyfile(legacy_assets, assets_copy)
-                manifest["legacyDomainAssets"] = self.relative_path(assets_copy)
-                manifest["legacyDomainAssetsSha256"] = _sha256(assets_copy.read_bytes())
+        ir_copy = folder / "studio.project.json"
+        project_ir = DomainAssetStore(self)._load()
+        ProjectIRStore.write_manifest(ir_copy, project_ir, self.root)
+        manifest["projectIR"] = self.relative_path(ir_copy)
+        manifest["projectIRSha256"] = _sha256(ir_copy.read_bytes())
         plugin_registry = path.parent / "plugins.json"
         if plugin_registry.is_file():
             plugins_copy = folder / "plugins.json"

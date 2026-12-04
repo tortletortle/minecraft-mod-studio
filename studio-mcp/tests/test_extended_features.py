@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import gzip
+import io
+import struct
 import json
 import shutil
 import sys
@@ -14,8 +17,9 @@ sys.path.insert(0, str(ROOT / "studio-mcp"))
 
 from studio_mcp.domain_assets import DomainAssetStore
 from studio_mcp.plugins import PluginRegistry
-from studio_mcp.project_ir import ProjectIRStore
+from studio_mcp.project_ir import DOMAIN_KINDS, ProjectIRStore
 from studio_mcp.project_types import MultiProjectManager
+from studio_mcp.server import build_server
 from studio_mcp.structure_studio import StructureStudio
 from studio_mcp.workspace import ProjectWorkspace
 
@@ -79,6 +83,22 @@ class DomainAssetTests(ExtendedFeatureFixture):
         self.assertEqual("brass_key", ir.object_registry.relations[0].source_object_id)
         self.assertEqual("brass_key", ir.object_registry.relations[0].target_object_id)
 
+    def test_snapshot_and_reopen_all_domain_kinds(self) -> None:
+        for kind in DOMAIN_KINDS:
+            self.assets.create_asset(kind, kind, kind, {"marker": kind})
+        self.assets.add_relation("depends_on", "recipes", "items", confirm=True)
+        snapshot = self.workspace.snapshot()
+        self.workspace.close_project()
+        reopened = ProjectWorkspace(self.root)
+        reopened.open_project(snapshot["project"])
+        assets = DomainAssetStore(reopened)
+        self.assertEqual("items", reopened.item_get("items")["item"]["id"])
+        self.assertEqual(42, len(DOMAIN_KINDS))
+        rows = assets.list_assets()["assets"]
+        self.assertEqual({kind: {"marker": kind} for kind in DOMAIN_KINDS},
+                         {row["kind"]: row["properties"] for row in rows})
+        self.assertEqual("items", assets.list_relations("recipes")["relations"][0]["to"])
+
     def test_template_instantiation_is_confirmation_gated(self) -> None:
         catalog_path = ROOT / "studio-mcp" / "catalog" / "mod-templates-v1.json"
         catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
@@ -128,7 +148,7 @@ class FabricDomainGenerationTests(ExtendedFeatureFixture):
         self.assets.create_asset("recipes", "copper_token_recipe", "Copper Token Recipe", {
             "json": {
                 "type": "minecraft:crafting_shapeless",
-                "ingredients": [{"item": "minecraft:copper_ingot"}],
+                "ingredients": ["minecraft:copper_ingot"],
                 "result": {"id": "testmod:copper_token", "count": 1},
             }
         })
@@ -179,14 +199,31 @@ class FabricDomainGenerationTests(ExtendedFeatureFixture):
         build_manifest = json.loads(compilation.files["studio-build-manifest.json"])
         self.assertIn("src/main/java/com/example/testmod/ModDomainContent.java", build_manifest["files"])
 
-        generated = self.workspace.generate_project("build/domain-generated")
-        self.assertEqual("GENERATED", generated["status"])
+        server = build_server(self.workspace)
+        result = asyncio.run(server.call_tool("studio_project_generate", {"output_path": "build/domain-generated", "confirm": True}))
+        self.assertFalse(getattr(result, "isError", False))
         output = self.root / "build" / "domain-generated"
         self.assertTrue((output / "src/main/java/com/example/testmod/ModDomainContent.java").is_file())
         self.assertTrue((output / "src/main/resources/data/testmod/recipe/copper_token_recipe.json").is_file())
         self.assertTrue((output / "src/main/resources/data/testmod/loot_table/blocks/marble_block.json").is_file())
         self.assertTrue((output / "src/main/resources/data/testmod/advancement/obtain_copper_token.json").is_file())
         self.assertTrue((output / "studio-build-manifest.json").is_file())
+
+        for relative, content in compilation.files.items():
+            expected = content if isinstance(content, bytes) else content.encode("utf-8")
+            self.assertEqual(expected, (output / relative).read_bytes(), relative)
+        recipe = json.loads((output / "src/main/resources/data/testmod/recipe/copper_token_recipe.json").read_bytes())
+        self.assertEqual(["minecraft:copper_ingot"], recipe["ingredients"])
+        self.assertEqual({"id": "testmod:copper_token", "count": 1}, recipe["result"])
+
+    def test_shapeless_legacy_ingredient_blocks_generation(self) -> None:
+        self.assets.create_asset("recipes", "legacy_recipe", "Legacy recipe", {
+            "json": {"type": "minecraft:crafting_shapeless", "ingredients": [{"item": "minecraft:stone"}],
+                     "result": {"id": "minecraft:stone"}}
+        })
+        with self.assertRaisesRegex(ValueError, "legacy item/tag objects"):
+            self.workspace.generate_project("build/legacy")
+        self.assertFalse((self.root / "build/legacy").exists())
 
     def test_invalid_item_properties_block_generation(self) -> None:
         self.assets.create_asset("items", "broken_token", "Broken Token", {"maxStackSize": 200})
@@ -197,7 +234,7 @@ class FabricDomainGenerationTests(ExtendedFeatureFixture):
     def test_duplicate_native_resource_paths_block_generation(self) -> None:
         definition = {
             "type": "minecraft:crafting_shapeless",
-            "ingredients": [{"item": "minecraft:stone"}],
+            "ingredients": ["minecraft:stone"],
             "result": {"id": "minecraft:stone", "count": 1},
         }
         self.assets.create_asset("recipes", "first_recipe", "First Recipe", {"path": "shared/recipe", "json": definition})
@@ -318,14 +355,59 @@ class StructureStudioTests(ExtendedFeatureFixture):
         archive_path = self.root / exported["outputPath"]
         self.assertTrue(nbt_path.is_file())
         self.assertTrue(archive_path.is_file())
+        self.assertEqual("data/testmod/structure/test_dungeon.nbt", exported["datapackEntry"])
         raw_nbt = gzip.decompress(nbt_path.read_bytes())
         self.assertTrue(raw_nbt.startswith(b"\x0a\x00\x00"))
+        # Independently decode the subset of Java NBT used by this ASCII fixture.
+        stream = io.BytesIO(raw_nbt)
+
+        def read_string():
+            length, = struct.unpack(">H", stream.read(2))
+            return stream.read(length).decode("ascii")
+
+        def payload(tag):
+            if tag == 3:
+                return struct.unpack(">i", stream.read(4))[0]
+            if tag == 8:
+                return read_string()
+            if tag == 9:
+                element, count = struct.unpack(">Bi", stream.read(5))
+                return [payload(element) for _ in range(count)]
+            if tag == 10:
+                compound = {}
+                while (child := stream.read(1)[0]) != 0:
+                    name = read_string()
+                    compound[name] = payload(child)
+                return compound
+            self.fail(f"unexpected NBT tag {tag}")
+
+        self.assertEqual(10, stream.read(1)[0])
+        self.assertEqual("", read_string())
+        root = payload(10)
+        self.assertEqual(b"", stream.read())
+        self.assertEqual(4903, root["DataVersion"])
+        self.assertEqual([16, 8, 16], root["size"])
+        self.assertEqual([], root["entities"])
+        block, = root["blocks"]
+        self.assertEqual([1, 0, 1], block["pos"])
+        state = root["palette"][block["state"]]
+        self.assertEqual("minecraft:oak_door", state["Name"])
+        self.assertEqual("false", state["Properties"]["open"])
         with zipfile.ZipFile(archive_path) as archive:
+            self.assertEqual(nbt_path.read_bytes(), archive.read(exported["datapackEntry"]))
             names = set(archive.namelist())
             self.assertIn("pack.mcmeta", names)
             self.assertIn(exported["datapackEntry"], names)
             metadata = json.loads(archive.read("pack.mcmeta"))
             self.assertEqual([107, 1], metadata["pack"]["min_format"])
+
+    def test_structure_uses_java_modified_utf(self) -> None:
+        # DataOutput.writeUTF encodes a NUL and a supplementary code point in eight bytes.
+        self.structures.place_block("test_dungeon", 1, {"x": 0, "y": 0, "z": 0},
+                                    "minecraft:stone", {"label": "\0😀"}, confirm=True)
+        exported = self.structures.export_datapack("test_dungeon", confirm=True)
+        raw = gzip.decompress((self.root / exported["structureFile"]).read_bytes())
+        self.assertIn(bytes.fromhex("0800056c6162656c0008c080eda0bdedb880"), raw)
 
     def test_room_graph_and_export_plan(self) -> None:
         first = self.structures.add_room(

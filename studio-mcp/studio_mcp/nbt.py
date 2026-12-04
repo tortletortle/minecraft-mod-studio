@@ -19,7 +19,16 @@ TAG_COMPOUND = 10
 
 
 def _string(value: str) -> bytes:
-    raw = value.encode("utf-8")
+    # Java DataOutput.writeUTF encodes UTF-16 code units and uses C0 80 for NUL.
+    units = value.encode("utf-16-be", errors="surrogatepass")
+    raw = bytearray()
+    for (unit,) in struct.iter_unpack(">H", units):
+        if 0 < unit < 0x80:
+            raw.append(unit)
+        elif unit < 0x800:
+            raw.extend((0xC0 | unit >> 6, 0x80 | (unit & 0x3F)))
+        else:
+            raw.extend((0xE0 | unit >> 12, 0x80 | ((unit >> 6) & 0x3F), 0x80 | (unit & 0x3F)))
     if len(raw) > 65535:
         raise ValueError("NBT string exceeds the 65535-byte limit")
     return struct.pack(">H", len(raw)) + raw
