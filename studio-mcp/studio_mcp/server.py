@@ -224,12 +224,12 @@ def build_server(workspace: ProjectWorkspace, connection_file: Path | None = Non
 
     @register("items", read_only)
     def studio_item_list() -> dict[str, Any]:
-        """List the spawn egg derived from the active creature; standalone items are not supported."""
+        """List the derived spawn egg and the active Project IR items."""
         return workspace.item_list()
 
     @register("items", read_only)
     def studio_item_get(item_id: str) -> dict[str, Any]:
-        """Read the generated creature spawn egg by its exact derived ID."""
+        """Read an item from the active project by registry ID."""
         return workspace.item_get(item_id)
 
     @register("platform", mutating)

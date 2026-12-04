@@ -398,12 +398,11 @@ class StructureStudio:
         zip_path = exports / (structure_path + "-structure-datapack.zip")
         if nbt_path.exists() or zip_path.exists():
             raise FileExistsError("structure export already exists; refusing to overwrite")
+        self._write_new_file(nbt_path, nbt_bytes)
         try:
-            self._write_new_file(nbt_path, nbt_bytes)
             self._write_new_file(zip_path, zip_bytes)
         except Exception:
             nbt_path.unlink(missing_ok=True)
-            zip_path.unlink(missing_ok=True)
             raise
 
         return {
